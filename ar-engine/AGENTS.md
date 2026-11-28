@@ -151,4 +151,90 @@ timbre_hue, timbre_sat, timbre_weight, _p3, _p4, _p5`. JS writer = `_drawArr` in
   declare `const _SHADER_VER = '<date>'` appended as `?v=` to every `fetch('./shaders/*.wgsl')`
   call. **Bump `_SHADER_VER` in all four files whenever any WGSL shader changes** — missing
   one causes production browsers to serve stale shaders and silently fall back to Fluid mode.
+- **RenderUniforms layout**: header floats `0..31` (`plume` 26, `ifs` 27, `touch_x/y/press`
+  28..30, `silk` 31), palette `c0..c3` at float `32` because the vec4 needs a 16-byte boundary,
+  `UBO_BYTES` `192`. Adding a header field silently shifts the palette: `PALETTE_AT` in
+  `render.js` must equal the struct offset, and `render_ubo.test.mjs` asserts exactly that.
+  A size-only check passes while the palette writes land inside the header.
+- **Camera reaction must be positional, not only through velocity**: nova and the hex
+  tunnel compute `p.pos` from a formula and ignore `p.vel`, so a velocity force is invisible
+  there. `cam_shape(p)` runs right before every `particles[i] = p` store and nudges the
+  position along the contour tangent plus a pull toward the motion centroid; `cam_gain` is
+  1.0 while the camera is live and 0 otherwise.
+- **Named UBO offsets**: `U` in `render.js` maps each tail field to its float index, and
+  `render_ubo.test.mjs` checks every entry against the WGSL struct by name. Magic indices
+  drifted by one twice; each drift silently wrote into the palette.
+- **Porting GLSL snippets to WGSL**: `gl_PointSize`, `texture2D`, `varying`/`attribute` and
+  `gl_Position.z` depth hints have no direct equivalent. Points become instanced quads
+  (6 vertices, corner from `vertex_index`, size in pixels divided by the target
+  resolution), and any `time * 100`-style spin rate must be re-tuned for a slow look.
+  Two casts bite every port: `float(x)` is `f32(x)` in WGSL, and `textureDimensions()`,
+  `textureLoad()` and `@builtin(vertex_index)` are unsigned — cast them before passing
+  to a helper that takes `i32`/`f32`.
+- **Never patch this file through `node -e '...'`**: the outer single quotes strip every
+  quote inside the inserted code, so `addEventListener('keydown', …)` silently becomes
+  `addEventListener(keydown, …)` — valid syntax, ReferenceError at runtime, black screen.
+  Write the patch to a `.mjs` file first (`cat > /tmp/x.mjs <<'PATCH'`) and run that.
+- **Particle-mode behaviour belongs to audio, not to time**: the Chladni anti-freeze kick is
+  multiplied by `audioGate = clamp(energy*6, 0, 1)`, respawn is skipped while
+  `energy <= 0.012`, and the flow tunnel fades `p.age` (its travel) at both ends so rings
+  enter and leave smoothly.
+- **Renderer init is one `try` block**: a throw anywhere skips `startLoop`, `_pipelinesReady`
+  and every later step, so one broken pass silently removes all modes. Every step goes through
+  `step(label, fn)` so the failure is named; the catch writes
+  `window.__rendererError` and shows a `#renderer-error` banner, because the agent cannot open
+  WebGPU itself and needs the browser to report the reason.
+- **Control bars in `index.html` share the bottom edge**: `#mode-bar` sits at
+  `bottom: 84px` and wraps (`flex-wrap`, `max-width: calc(100vw - 28px)`), `#tool-bar`
+  at `bottom: 14px`, `#controls` centred at `calc(50% + 52px)` so the camera button keeps
+  its corner. Adding a mode button changes the row count on narrow windows — re-check the
+  three bars do not overlap, or the transport circle swallows the leftmost clicks.
+- **Mobile layout**: the touch rules are the LAST block in `index.html`'s `<style>` on
+  purpose — a media query adds no specificity, so placing it next to the base rules lets the
+  base rules win. `@media (max-width: 820px), (pointer: coarse)` gives 44px transport
+  buttons, a horizontally scrolling 34px mode row (`flex-wrap: nowrap; overflow-x: auto`),
+  the camera button at top-left and the icon bar at top-right; portrait phones keep the 16:9
+  frame. Verified with `Emulation.setDeviceMetricsOverride` at 390×844, 844×390 and 820×1180.
+- **Kaleidoscope is two pinned modes, not a timer**: `hydra` = variant 0 (ring frames),
+  `sectors` = variant 1 (one clean sector). `setMode` copies `m.kalMode` into
+  `_kalModeIdx`/`_kalPrevIdx` and restarts `_kalClock`; the frame tick only crossfades for
+  1.6 s, and `k` flips between the two modes. Do not reintroduce the 22-second auto cycle —
+  the owner asked to choose the look explicitly.
 - Plan files live in `docs/plans/` (git-ignored, local only).
+
+## Parked modes (2026-11-29)
+
+The owner removed three modes from the UI: `lines` (hex tunnel), `plume` (touch plume) and
+`silk` (liquid chrome). Their modules live in `web/_unused/` and are not imported anywhere.
+`render.wgsl` still carries the `lines_mode` / `plume` / `silk` branches and bindings 6–7
+point at the 1×1 fallback, so the uniforms stay 0 and the branches never run — harmless,
+but do not wire them back without also restoring the matching pass.
+
+## Camera contour path (learned 2026-11-29)
+
+- **One live path only**: the contour overlay is `contours.wgsl` → `contours.js` ping-pong
+  → `trail_tex` sampled in the `hydra && cam_on` branch of `render.wgsl`. `cam_kaleido` /
+  `cam_edges` / `fold_dir` were dead copies and are deleted. Grep for callers before editing
+  any WGSL function — an unused function still validates and still looks like the fix.
+- **Measure the UV mapping, never eyeball the fold**: run a `node -e` one-liner reporting the
+  share of frame pixels whose camera UV lands inside `[0,1]`, the UV extent, **and a histogram
+  of sampled source directions**, before and after the change. Two speculative fold fixes
+  (`cuv.x/u.sa`, `p * (0.5/0.888)`) each went wrong; only the numbers found it: the fold angle
+  is clamped to `[0°, 30°]`, so every frame read one fixed wedge of the camera in its
+  upper-right quadrant. Inside-frame coverage alone is not enough — a per-band drum stepped by
+  60° with alternating mirror duplicated its own wedges and left half of the circle unread
+  while the coverage check still said 100%. Twelve 30° drums cover the full circle.
+- **Current mapping**: the trail pass samples the camera 1:1
+  (`cuv = (0.5 + X/(k*sa), 0.5 + Y/k)`, `k = fa/sa`) with full-frame coverage. The display
+  folds once, not six times (six maxed copies read as noise, not as symmetry): radius is
+  normalised by `frame_edge(ang, fa)` so `rn = 1` sits exactly on the frame border, then
+  mirror-folded into rings (`abs(posmod(rn * 1.55, 2) - 1)`), the sector is a 60° mirror
+  fold, and twelve 30° drums indexed by the ring band pick the source direction. One texel
+  fetch, no clamping, no out-of-frame taps.
+- **`contours.js` cache tag is its own**: `fetch('./shaders/contours.wgsl?v=N')` — bump `N`
+  there, the `_SHADER_VER` rule above does not cover it.
+- **Ping-pong pairing**: bind group `i` must read `_view[i]`, the pass must target
+  `_view[_cur]`, and `view()` must return `_view[_cur]`. A pass that reads the texture it
+  writes returns garbage and blackens the scene without any error.
+- **After a script-based write** (`sed`, `node -e`, `writeFileSync`) re-read the file before
+  the next `edit` call, or the edit tool rejects it as changed since read.

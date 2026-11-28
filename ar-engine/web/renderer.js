@@ -135,7 +135,8 @@ class PassManager {
                 cp.end();
 
             } else {
-                const view = p.dispatch.targetView ?? swapTexture.createView();
+                const tv = typeof p.dispatch.targetView === 'function' ? p.dispatch.targetView() : p.dispatch.targetView;
+                const view = tv ?? swapTexture.createView();
                 const rp = encoder.beginRenderPass({
                     label: p.label,
                     colorAttachments: [{
@@ -147,7 +148,10 @@ class PassManager {
                 });
                 rp.setPipeline(p.pipeline);
                 if (bg) rp.setBindGroup(0, bg);
-                if (p.dispatch.drawCount) rp.draw(p.dispatch.drawCount);
+                if (p.dispatch.drawCount) {
+                    if (p.dispatch.instances) rp.draw(p.dispatch.drawCount, p.dispatch.instances);
+                    else rp.draw(p.dispatch.drawCount);
+                }
                 rp.end();
             }
         }

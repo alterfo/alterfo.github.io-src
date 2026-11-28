@@ -46,10 +46,59 @@ struct Uniforms {
     nova_anim    : f32,  // fiber bend-morph speed
     flow_mode    : f32,  // 1 = hex-tunnel vortex field
     flow_twist   : f32,  // tunnel twist per unit depth
+    flow_phase   : f32,  // integrated tunnel travel (never time*rate)
+    contour_gain : f32,  // camera contour influence on the shape
+    cam_gain     : f32,  // camera image influence on the shape
+    cam_px       : f32,  // camera motion centroid, 0..1
+    cam_py       : f32,
 };
 
 @group(0) @binding(0) var<uniform>             u         : Uniforms;
 @group(0) @binding(1) var<storage, read_write> particles : array<Particle>;
+@group(0) @binding(2) var                   trail_tex : texture_2d<f32>;
+@group(0) @binding(3) var                   cam_tex   : texture_2d<f32>;
+
+fn cam_lum(q: vec2<f32>) -> f32 {
+    let dims = vec2<f32>(textureDimensions(cam_tex));
+    let c    = clamp(vec2<i32>(clamp(q, vec2f(0.0), vec2f(1.0)) * dims),
+                     vec2<i32>(0, 0), vec2<i32>(i32(dims.x) - 1, i32(dims.y) - 1));
+    let rgb = textureLoad(cam_tex, c, 0).rgb;
+    return dot(rgb, vec3f(0.299, 0.587, 0.114));
+}
+
+fn cam_grad(q: vec2<f32>) -> vec2<f32> {
+    let e = 1.5 / 640.0;
+    let gx = cam_lum(q + vec2f(e, 0.0)) - cam_lum(q - vec2f(e, 0.0));
+    let gy = cam_lum(q + vec2f(0.0, e)) - cam_lum(q - vec2f(0.0, e));
+    return vec2f(gx, gy) * 0.5;
+}
+
+fn contour_at(q: vec2<f32>) -> f32 {
+    let dims = vec2<f32>(textureDimensions(trail_tex));
+    let c    = clamp(vec2<i32>(clamp(q, vec2f(0.0), vec2f(1.0)) * dims),
+                     vec2<i32>(0, 0), vec2<i32>(i32(dims.x) - 1, i32(dims.y) - 1));
+    return clamp(textureLoad(trail_tex, c, 0).r, 0.0, 1.0);
+}
+
+fn cam_shape(part: Particle) -> Particle {
+    if (u.cam_gain < 0.001) { return part; }
+    var q = part;
+    let c  = contour_at(q.pos);
+    let g  = contour_grad(q.pos);
+    let t  = vec2f(-g.y, g.x);
+    let toC = vec2f(u.cam_px, u.cam_py) - q.pos;
+    q.pos = clamp(q.pos + t * (c * 0.045 * u.cam_gain)
+                        + toC * (c * 0.030 * u.cam_gain),
+                  vec2f(0.0), vec2f(1.0));
+    return q;
+}
+
+fn contour_grad(q: vec2<f32>) -> vec2<f32> {
+    let e = 1.0 / 240.0;
+    let gx = contour_at(q + vec2f(e, 0.0)) - contour_at(q - vec2f(e, 0.0));
+    let gy = contour_at(q + vec2f(0.0, e)) - contour_at(q - vec2f(0.0, e));
+    return vec2f(gx, gy) * 0.5;
+}
 
 fn uhash(x: u32) -> u32 {
     var v = x;
@@ -108,6 +157,25 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     var p = particles[i];
 
+    // The camera contour field sculpts the shape in every physics mode: particles
+    // are pushed along the contour gradient, so the edges themselves drive the form
+    // instead of glowing on top of it.
+    if (u.contour_gain > 0.001) {
+        // Tangent, not gradient: the flow wraps around a contour instead of piling
+        // onto it. Rotating the gradient 90° gives the streamline direction.
+        let g = contour_grad(p.pos);
+        let t = vec2f(-g.y, g.x);
+        p.vel += t * (contour_at(p.pos) * u.contour_gain);
+    }
+
+    // The camera image itself shapes the figure: particles slide along the video's
+    // luminance gradient (toward what is visible) and drift toward the motion centroid.
+    if (u.cam_gain > 0.001) {
+        p.vel += cam_grad(p.pos) * (cam_lum(p.pos) * u.cam_gain);
+        let toCentre = vec2f(u.cam_px, u.cam_py) - p.pos;
+        p.vel += toCentre * (0.00035 * u.cam_gain);
+    }
+
     // =========================================================================
     // FLOW / HEX-TUNNEL MODE — nested rotating hexagons in perspective. Each
     // particle owns one point on one hexagon edge; travel along the tunnel axis
@@ -122,11 +190,16 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // 96 discrete rings; the whole stack slides along the tunnel axis so the
         // camera flies through a standing hex lattice.
         let ring   = floor(uf01(s1) * 96.0);
-        let rate   = 0.018 + u.energy * 0.11 + u.bass * 0.05;
-        let travel = fract(ring / 96.0 + u.time * rate);
+
+        // Travel is integrated in JS: time*rate jumps whenever the audio changes rate.
+        let travel = fract(ring / 96.0 + u.flow_phase);
 
         let z     = (travel - 0.5) * 3.0;
-        let rad   = 1.10 * (1.0 + u.energy * 0.10 + u.bass * 0.06);
+        // The tunnel radius breathes with the contour field, so the camera bends the
+        // hexagon geometry itself.
+        let rad   = 1.10 * (1.0 + u.energy * 0.10 + u.bass * 0.06)
+                  * (1.0 - 0.35 * u.contour_gain * contour_at(vec2f(travel, 0.5)))
+                  * (0.82 + 0.36 * cam_lum(vec2f(travel, 0.5)));
         let edge  = floor(uf01(s2) * 6.0);
         let base  = edge * 1.04719755 + u.flow_twist * travel + u.time * 0.12 + u.mid * 0.35;
         let a1    = base + 1.04719755;
@@ -148,9 +221,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
         p.pos = vec2f(0.5 + nx * 0.5 / 1.7778, 0.5 - ny * 0.5);
         p.vel = vec2f(0.0);
-        p.age = 0.5;
+        p.age = travel;
         p.hue = fract(0.56 - travel * 0.16 + u.hue_base * 0.5);
 
+        p = cam_shape(p);
         particles[i] = p;
         return;
     }
@@ -190,11 +264,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let str = 0.00028 * (1.0 + u.bass * 0.3 + u.beat_pulse * 0.5);
         p.vel += -vec2f(W * dWdx, W * dWdy) * str;
 
-        // Cheap anti-freeze: hash-based random kick, zero trig ops.
-        // Time-quantized so groups of 64 particles get kicks at staggered moments.
-        let hk  = uhash(p.seed ^ (u32(u.time * 8.0) + (i >> 6u) + 5u));
+        // Anti-freeze kick, gated by audio: the plate must not twitch in silence.
+        // Without music the particles stay on the nodal lines instead of being
+        // re-shuffled every 125 ms.
+        let audioGate = clamp(u.energy * 6.0, 0.0, 1.0);
+        let hk  = uhash(p.seed ^ (u32(u.time * 2.0) + (i >> 6u) + 5u));
         let hk2 = uhash(hk + 2u);
-        p.vel += vec2f((uf01(hk) - 0.5), (uf01(hk2) - 0.5)) * 0.00015;
+        p.vel += vec2f((uf01(hk) - 0.5), (uf01(hk2) - 0.5)) * (0.00015 * audioGate);
 
         // Boundary push
         let bnd  = 0.03;
@@ -211,10 +287,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // Blue hue (draw shader will fold to kaleidoscope 4×)
         p.hue = fract(0.62 + (uf01(uhash(p.seed + 3u)) - 0.5) * 0.04);
 
-        let dyn_life = u.lifetime * clamp(0.30 + u.energy * 6.0, 0.15, 2.5);
+        let dyn_life = u.lifetime * clamp(0.60 + u.energy * 6.0, 0.60, 2.5);
         p.age += 1.0 / max(dyn_life, 1.0);
 
-        if p.age > 1.0 {
+        // No respawn in silence: a quiet passage keeps the pattern still.
+        if p.age > 1.0 && u.energy > 0.012 {
             let s  = uhash(p.seed + u32(u.time * 97.0 + f32(i)));
             let s1 = uhash(s); let s2 = uhash(s1);
             let s3 = uhash(s2); let s4 = uhash(s3);
@@ -223,8 +300,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             p.age  = uf01(s4) * 0.06;
             p.seed = s4;
             p.hue  = fract(0.62 + (uf01(uhash(s4 + 1u)) - 0.5) * 0.04);
+        } else if p.age > 1.0 {
+            p.age = 1.0;
         }
 
+        p = cam_shape(p);
         particles[i] = p;
         return;
     }
@@ -347,6 +427,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let hue_var = (uf01(uhash(p.seed + 34u)) - 0.5) * 0.10;
         p.hue = clamp(mix(0.09, 0.58, smoothstep(0.28, 0.72, t_r)) + hue_var, 0.01, 0.70);
 
+        p = cam_shape(p);
         particles[i] = p;
         return;
     }
@@ -438,5 +519,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         p.hue = fract(phues[np] + u.hue_base + (uf01(uhash(s4 + 1u)) - 0.5) * 0.06);
     }
 
-    particles[i] = p;
+    p = cam_shape(p);
+        particles[i] = p;
 }

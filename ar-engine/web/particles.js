@@ -8,15 +8,26 @@
 
 import { SIM_WIDTH, SIM_HEIGHT, getRecommendedParticleCount, getGpuTier } from './renderer.js';
 import { createTimbreSmoother } from './timbre_color.js';
+import { cameraMotion, cameraApproach } from './camera.js';
 
-const _SHADER_VER = '20261119';
+const _SHADER_VER = '20261130e';
 
 // Set at initParticlePipeline() time based on detected GPU tier.
 // Exported as let so callers (record.js etc.) can read the live value.
-export let PARTICLE_COUNT = 500_000;
+export let _contourViewFn = () => null;
+let _contourViewFnRef = null;
+let _camViewFnRef = null;
+let _flowPhase = 0;
+let _contourGain = 0;
+let _camGain = 0;
+let _camShapeGain = 0;
+let _camMotionGain = 0;
+let _camPx = 0.5;
+let _camPy = 0.5;
+let PARTICLE_COUNT = 500_000;
 
 const PARTICLE_STRIDE  = 8 * 4;  // bytes per particle (8 floats)
-const UPDATE_UBO_BYTES = 112;   // 28 floats: 16 base + 10 live Nova params + 2 pad
+const UPDATE_UBO_BYTES = 132;   // 33 floats: flow_phase, contour_gain, cam_gain, cam_px, cam_py
 const DRAW_UBO_BYTES   = 48;    // 12 floats; added timbre hue/sat/weight (+ padding)
 
 // Live-tunable Nova iris parameters — change from the browser console via
@@ -47,6 +58,16 @@ const _NOVA_ALIASES = {
     flow: 'flow', speed: 'flow', streaming: 'flow',
     anim: 'anim', alive: 'anim', living: 'anim', morph: 'anim', life: 'anim',
 };
+
+export function setContourSource(fn) { _contourViewFnRef = fn; }
+export function setCameraSource(fn) { _camViewFnRef = fn; }
+export function setContourGain(v) { _camGain = v; }
+export function setCameraMotionGain(v) { _camMotionGain = v; }
+export function setCameraShape({ gain, x, y }) {
+    if (gain !== undefined) _camShapeGain = gain;
+    if (x !== undefined) _camPx = x;
+    if (y !== undefined) _camPy = y;
+}
 
 export function setNovaParams(params = {}) {
     for (const [k, v] of Object.entries(params)) {
@@ -111,6 +132,10 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         entries: [
             { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
             { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+            { binding: 2, visibility: GPUShaderStage.COMPUTE,
+              texture: { sampleType: 'unfilterable-float' } },
+            { binding: 3, visibility: GPUShaderStage.COMPUTE,
+              texture: { sampleType: 'float' } },
         ],
     });
 
@@ -120,14 +145,30 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         compute: { module: updateMod, entryPoint: 'main' },
     });
 
-    const updateBG = device.createBindGroup({
-        label:  'particles_update_bg',
-        layout: updateBGL,
-        entries: [
-            { binding: 0, resource: { buffer: updateUbo   } },
-            { binding: 1, resource: { buffer: particleBuf } },
-        ],
-    });
+    // The contour pass ping-pongs between two textures, so the compute bind group is
+    // rebuilt only when the source view changes.
+    _contourViewFn = () => _contourViewFnRef?.() ?? null;
+    const _camViewFn = () => _camViewFnRef?.() ?? null;
+    let _updateBG = null;
+    let _updateBGView = null;
+    let _updateBGCam = null;
+    const updateBGFor = (view, camView) => {
+        if (_updateBG && _updateBGView === view && _updateBGCam === camView) return _updateBG;
+        _updateBGView = view;
+        _updateBGCam = camView;
+        _updateBG = device.createBindGroup({
+            label:  'particles_update_bg',
+            layout: updateBGL,
+            entries: [
+                { binding: 0, resource: { buffer: updateUbo   } },
+                { binding: 1, resource: { buffer: particleBuf } },
+                { binding: 2, resource: view ?? texMgr.view('fbA') },
+                { binding: 3, resource: camView ?? texMgr.view('fbA') },
+            ],
+        });
+        return _updateBG;
+    };
+    updateBGFor(null, null);
 
     // =========================================================================
     // DRAW PIPELINE (render → particleDraw rgba16float, additive blend)
@@ -189,7 +230,7 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
     passMgr.add({
         label:     'particles_update',
         pipeline:  updatePipeline,
-        bindGroup: updateBG,
+        bindGroupFn: () => updateBGFor(_contourViewFn(), _camViewFn()),
         dispatch:  _updateDispatch,
     });
 
@@ -231,6 +272,10 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         // Frame delta for the timbre EMA. Clamp so idle-throttle gaps don't snap colour.
         const dt = _prevTime === null ? 1 / 60 : Math.min(Math.max(time - _prevTime, 1 / 240), 0.1);
         _prevTime = time;
+
+        // Tunnel travel is integrated, never time*rate: a live rate makes it jump.
+        if (_flowMode > 0.5) _flowPhase += (0.018 + energy * 0.11 + bass * 0.05) * dt;
+        _contourGain = _camGain;
         const timbre = _timbreSmoother(centroid, tonal, dt);
 
         // Hue drifts continuously; high-frequency content accelerates colour cycling
@@ -239,7 +284,12 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         // Smoothed Nova pupil drive: EMA over (beat + bass + energy) so the iris
         // dilates gently instead of snapping open on every kick. τ≈0.22 s rounds off
         // the beat_pulse attack into a soft breathing bump. Passed via the _p2 slot.
-        const pupilTarget = Math.min(beat * 0.8 + bass * 0.55 + energy * 0.25, 1.0);
+        // Approach opens the pupil, retreat closes it: the camera drives mydriasis on
+        // top of the audio, so leaning in/out reads as the iris reacting.
+        const approach = cameraApproach();
+        const pupilCam = 0.5 + 0.5 * Math.max(-1, Math.min(1, approach * 2.2));
+        const pupilTarget = Math.min(beat * 0.8 + bass * 0.55 + energy * 0.25
+                                + (0.55 * pupilCam - 0.22) * _camMotionGain, 1.0);
         const aPupil = 1 - Math.exp(-dt / 0.22);
         _pupilSm += (pupilTarget - _pupilSm) * aPupil;
 
@@ -251,11 +301,11 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         _updArr[4]  = _speed;
         _updArr[5]  = _lifetime;
         _updArr[6]  = _hueBase;
-        _updArr[7]  = bass;
+        _updArr[7]  = Math.min(1.0, bass + _camMotionGain * cameraMotion() * 0.55);
         _updArr[8]  = mid;
         _updArr[9]  = high;
         _updArr[10] = energy;
-        _updArr[11] = beat;
+        _updArr[11] = Math.min(1.0, beat + _camMotionGain * cameraMotion() * 0.35);
         _updArr[12] = _prevBeat;
         _updArr[13] = _chladniMode;
         _updArr[14] = _novaMode;
@@ -273,6 +323,11 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         _updArr[25] = _nova.anim;
         _updArr[26] = _flowMode;               // flow_mode
         _updArr[27] = _flowTwist;              // flow_twist
+        _updArr[28] = _flowPhase;              // integrated tunnel travel
+        _updArr[29] = _contourGain;            // camera contour influence
+        _updArr[30] = _camShapeGain;           // camera contour influence (spatial)
+        _updArr[31] = _camPx;                  // motion centroid
+        _updArr[32] = _camPy;
         device.queue.writeBuffer(updateUbo, 0, _updArr);
 
         // Cymatics: compute only ¼ of particles + quarter×4 draw = 4× speedup each.

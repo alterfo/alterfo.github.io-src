@@ -98,8 +98,11 @@ fn vs_main(@builtin(vertex_index) idx: u32) -> VSOut {
     // trail cloud — steady brightness, slight per-particle texture, no age fade.
     var flow_fx = 1.0;
     if u.flow_mode > 0.5 {
+        // p.age carries the tunnel travel; fade both ends so rings enter and leave
+        // the tunnel smoothly instead of popping.
+        let edge_fade = smoothstep(0.0, 0.20, p.age) * (1.0 - smoothstep(0.78, 1.0, p.age));
         brightness = 0.62 + 0.38 * uf01_d(uhash_d(p.seed + 31u));
-        flow_fx    = 1.0;
+        flow_fx    = edge_fade;
     }
 
     // Base hue/sat per particle. (The old sclera-orbit override is gone: the Nova
