@@ -587,7 +587,7 @@
              setCameraSource, setCameraShape, setCameraMotionGain, setNovaParams, getNovaParams } from './particles.js';
     import { initFeedbackPipeline, setFeedbackParams } from './feedback.js';
     import { initRenderPipeline, setRenderParams, PALETTES, setCameraView, setCamStrength, setHydra, setCamDebug, setTrailView, setKaleido, setIfsMode, setTouchPoint } from './render.js';
-    import { initCamera, startCamera, stopCamera, cameraActive, uploadCamera, cameraView, cameraTouch, cameraMotion } from './camera.js';
+    import { initCamera, startCamera, stopCamera, cameraActive, uploadCamera, cameraView, cameraTouch, cameraMotion, cameraMotionNorm, cameraApproachNorm } from './camera.js';
     import { initContours, setContourParams, setContourCamera } from './contours.js';
     import { initRecord, startRecording, stopRecording,
              getRecordError, getRecordedFrameCount } from './record.js';
@@ -978,6 +978,12 @@
             const h = frame?.high ?? 0;
             setContourParams({ bass: b, high: h, decay: 0.86, spin: (time ?? 0) * 0.02, twist: 0.55 });
             const _tc = cameraTouch();
+            window.__camDiag = {
+                motionRaw: +cameraMotion().toFixed(3),
+                motion: +cameraMotionNorm().toFixed(2),
+                approach: +cameraApproachNorm().toFixed(2),
+                active: cameraActive(),
+            };
             setCameraShape({
                 gain: cameraActive() ? 1.0 : 0.0,
                 x: _tc.x,

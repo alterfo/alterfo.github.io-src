@@ -8,9 +8,9 @@
 
 import { SIM_WIDTH, SIM_HEIGHT, getRecommendedParticleCount, getGpuTier } from './renderer.js';
 import { createTimbreSmoother } from './timbre_color.js';
-import { cameraMotion, cameraApproach } from './camera.js';
+import { cameraMotionNorm, cameraApproachNorm } from './camera.js';
 
-const _SHADER_VER = '20261130s';
+const _SHADER_VER = '20261130t';
 
 // Set at initParticlePipeline() time based on detected GPU tier.
 // Exported as let so callers (record.js etc.) can read the live value.
@@ -270,7 +270,7 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         // a positional offset piled everything against the frame edges. Smoothed with
         // tau 0.30 s because the raw signal is noisy frame to frame.
         const kMot = 1 - Math.exp(-dt / 0.30);
-        _motionSm += ((_camMotionGain > 0.5 ? cameraMotion() : 0) - _motionSm) * kMot;
+        _motionSm += ((_camMotionGain > 0.5 ? cameraMotionNorm() : 0) - _motionSm) * kMot;
         const motionBoost = 1.0 + 2.4 * _motionSm;
 
         // Tunnel travel is integrated, never time*rate: a live rate makes it jump.
@@ -287,7 +287,7 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         // Approach opens the pupil, retreat closes it: the camera drives mydriasis on
         // top of the audio, so leaning in/out reads as the iris reacting.
         // Pupil widens on approach or fast motion, narrows on retreat or stillness.
-        const approach = Math.max(-1, Math.min(1, cameraApproach()));
+        const approach = cameraApproachNorm();
         const pupilCam = 0.5 + 0.4 * approach + 0.5 * (_motionSm * 2.0 - 0.3);
         // Range is intentionally signed: a negative drive shrinks the pupil below its
         // base radius, so retreat and stillness are visibly different from approach.
@@ -333,7 +333,7 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         _updArr[31] = _camPx;                  // motion centroid
         _updArr[32] = _camPy;
         _updArr[33] = _motionSm;
-        _updArr[34] = _camMotionGain > 0.5 ? cameraApproach() : 0.0;
+        _updArr[34] = _camMotionGain > 0.5 ? cameraApproachNorm() : 0.0;
         device.queue.writeBuffer(updateUbo, 0, _updArr);
 
         // Cymatics: compute only ¼ of particles + quarter×4 draw = 4× speedup each.

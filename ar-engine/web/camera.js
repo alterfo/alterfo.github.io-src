@@ -21,6 +21,8 @@ let _area = 0;
 let _areaFast = 0;
 let _areaSlow = 0;
 let _approach = 0;
+let _motionPeak = 0.05;   // rolling peak, so a gesture always fills the 0..1 range
+let _apprPeak = 0.05;
 const _motionHist = [0, 0, 0];
 const _touch = { x: 0.5, y: 0.5, press: 0, stamp: 0, hold: 0 };
 
@@ -70,6 +72,10 @@ export function stopCamera() {
     _motion = 0;
     _approach = 0;
     _area = 0;
+    _areaFast = 0;
+    _areaSlow = 0;
+    _motionPeak = 0.05;
+    _apprPeak = 0.05;
     _prevGrid = null;
 }
 
@@ -77,6 +83,20 @@ export function cameraMotion() { return (_motionHist[0] + _motionHist[1] + _moti
 export function cameraSpeed() { return _motion; }
 export function cameraTouch() { return _touch; }
 export function cameraApproach() { return _approach; }
+
+/**
+ * Motion scaled to a gesture: the raw frame delta is tiny (a hand wave is a few
+ * percent of luma), so a fixed multiplier never reaches a visible range.
+ */
+export function cameraMotionNorm() {
+  return Math.min(1, cameraMotion() / Math.max(0.02, _motionPeak * 0.75));
+}
+
+/** Approach/retreat with the same auto-gain, sign preserved. */
+export function cameraApproachNorm() {
+  const v = _approach / Math.max(0.02, _apprPeak * 0.75);
+  return Math.max(-1, Math.min(1, v));
+}
 
 function _updateMotion() {
     if (!_gridCanvas) {
@@ -146,6 +166,10 @@ function _updateMotion() {
     // Symmetric smoothing: both directions must feel the same, otherwise the field
     // keeps drifting after the hand stops.
     _approach += (apprTarget - _approach) * 0.12;
+
+    // Rolling peaks (slow decay) give the auto-gain a reference for "big gesture".
+    _motionPeak = Math.max(_motionPeak * 0.998, Math.abs(_motion));
+    _apprPeak   = Math.max(_apprPeak * 0.998, Math.abs(_approach));
 }
 
 export function uploadCamera() {

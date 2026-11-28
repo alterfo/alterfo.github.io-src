@@ -72,12 +72,12 @@ fn cam_shift(part: Particle) -> Particle {
     let cxy = vec2f(u.cam_px, u.cam_py) - vec2f(0.5);
     // Fixed rotation direction: flipping it with the centroid made the field shiver
     // instead of reacting. The size, not the rotation, carries the direction.
-    let ang  = 0.22 * m;
+    let ang  = 0.40 * m;
     let rc   = vec2f(cos(ang), sin(ang));
     let d    = q.pos - vec2f(0.5);
     let rot  = vec2f(d.x * rc.x - d.y * rc.y, d.x * rc.y + d.y * rc.x);
     // Leaning in grows the figure, leaning back shrinks it.
-    let swell = 1.0 + 0.16 * ap;
+    let swell = 1.0 + 0.30 * ap;
     // Shrink toward the centre instead of letting the clamp flatten particles onto
     // the walls: the fit factor keeps every point inside the frame.
     let raw = rot * swell + cxy * (0.18 * m);
