@@ -74,6 +74,34 @@
     #drop-overlay .drop-hint { font-size: 0.8rem; color: #666; }
     #file-input, #dir-input { display: none; }
 
+    #demo-tracks {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: center;
+      margin-top: 18px;
+      max-width: min(92vw, 560px);
+    }
+    .demo-tracks-label { font-size: 0.78rem; color: #666; letter-spacing: 0.04em; }
+    .demo-track {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 8px;
+      padding: 9px 16px;
+      border: 1px solid #8b00ff;
+      border-radius: 999px;
+      background: rgba(20, 0, 50, 0.85);
+      color: #fff;
+      font-size: 0.82rem;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .demo-track span { font-size: 0.72rem; color: #9a9aa5; font-variant-numeric: tabular-nums; }
+    .demo-track:hover { background: rgba(139, 0, 255, 0.35); border-color: #00ffff; }
+    .demo-track:disabled { opacity: 0.5; cursor: default; }
+
     /* ---- mode buttons (bottom-left) ---- */
     #mode-bar {
       position: absolute;
@@ -462,6 +490,12 @@
       <div class="drop-icon">🎵</div>
       <div class="drop-text">Перетащите сюда аудиофайлы или папку</div>
       <div class="drop-hint">mp3 · flac · wav · ogg — можно выбрать несколько файлов или папок</div>
+
+      <div id="demo-tracks">
+        <span class="demo-tracks-label">или послушать демо:</span>
+        <button class="demo-track" data-demo="obedience">Obedience<span>4:00</span></button>
+        <button class="demo-track" data-demo="buy-something">Buy something<span>1:38</span></button>
+      </div>
     </div>
     <!-- File inputs live OUTSIDE the overlay: as children, input.click() would bubble
          back to the overlay's click handler and open a second picker. -->
@@ -643,19 +677,21 @@
     // (derived from BPM) keeps ambient / sparse-beat tracks rotating too. The change
     // is guaranteed (always to a *different* mode) so auto never feels frozen.
     let _autoBeatCount    = 0;     // running count of detected beats
-    let _autoNextSwitch   = 8;     // beat index at which the next switch fires
-    let _autoPeriodBeats  = 8;     // current period (4 | 8 | 16)
+    let _autoNextSwitch   = 64;    // beat index at which the next switch fires
+    let _autoPeriodBeats  = 64;    // current period, in beats (16..32 bars of 4/4)
     let _autoPrevBeat     = 0;
     let _autoLastSwitchMs = 0;     // wall-clock of last switch (for the time fallback)
-    const AUTO_PERIODS = [4, 8, 16];   // beats-per-switch ladder (user spec: 4 / 8 / 16)
+    const BEATS_PER_BAR = 4;
+    // Switch every 16..32 bars, not every few beats: 64 / 96 / 128 beats.
+    const AUTO_PERIODS = [16 * BEATS_PER_BAR, 24 * BEATS_PER_BAR, 32 * BEATS_PER_BAR];
 
     function setMode(name) {
       if (name === 'auto') {
         _autoActive = true;
         // (Re)arm the beat-grid scheduler so the first switch lands ~one phrase out.
         _autoBeatCount    = 0;
-        _autoPeriodBeats  = 8;
-        _autoNextSwitch   = 8;
+        _autoPeriodBeats  = AUTO_PERIODS[0];
+        _autoNextSwitch   = AUTO_PERIODS[0];
         _autoPrevBeat     = 0;
         _autoLastSwitchMs = performance.now();
         // Apply current auto target immediately so mode is not blank
@@ -703,7 +739,10 @@
       setHydra(m.hydra ?? 0);
       setIfsMode(m.ifs ?? 0);
       setCamStrength(m.camOverlay ?? 0.0);
-      if ((m.hydra ?? 0) > 0.5 && !cameraActive()) {
+      // Any mode that reads the camera should turn it on: the owner kept landing in
+      // a "no reaction" state simply because the camera was still off.
+      const wantsCamera = (m.hydra ?? 0) > 0.5 || (m.camMotion ?? 0) > 0.5 || (m.ifs ?? 0) > 0.5;
+      if (wantsCamera && !cameraActive()) {
         startCamera().then(ok => {
           if (!ok) return;
           setCameraView(cameraView());
@@ -741,7 +780,7 @@
         cymatics: (_autoSmHigh / total) * 1.3 + (_autoSmEnergy < 0.05 ? 0.60 : 0.0), // treble/quiet → chladni
         fluid:    (_autoSmMid  / total) * 1.1 + 0.25,                                // balanced → aurora
         hydra:    (_autoSmHigh / total) * 0.9 + 0.15,                                // bright → kaleidoscope
-        lines:    (_autoSmMid  / total) * 0.8 + 0.20,                                // mid → tunnel
+        sectors:  (_autoSmMid  / total) * 0.8 + 0.20,                                // mid → sectors
       };
     }
 
@@ -750,18 +789,19 @@
     function _autoNextMode() {
       const s = _autoScoreModes();
       let best = 'fluid', bestScore = -1;
-      for (const name of ['fluid', 'cymatics', 'nova', 'flow', 'hydra', 'lines']) {
+      for (const name of ['fluid', 'cymatics', 'nova', 'flow', 'hydra', 'sectors']) {
         if (name === _autoCurMode) continue;
         if (s[name] > bestScore) { bestScore = s[name]; best = name; }
       }
       return best;
     }
 
-    // Choose the next switch period (in beats) from the 4/8/16 ladder: energetic
-    // passages change faster, calm ones hold longer, ±1 random rung so it's not
+    // Choose the next switch period in beats: 16 / 24 / 32 bars. Energetic passages
+    // take the shorter rung, calm ones hold longer, ±1 random rung so it is not
     // metronomic.
     function _autoPickPeriod() {
-      let base = _autoSmEnergy > 0.12 ? 4 : (_autoSmEnergy > 0.05 ? 8 : 16);
+      let base = _autoSmEnergy > 0.12 ? AUTO_PERIODS[0]
+               : (_autoSmEnergy > 0.05 ? AUTO_PERIODS[1] : AUTO_PERIODS[2]);
       let idx  = AUTO_PERIODS.indexOf(base);
       const r  = Math.random();
       if (r < 0.30)      idx -= 1;
@@ -937,14 +977,11 @@
             const b = frame?.bass ?? 0;
             const h = frame?.high ?? 0;
             setContourParams({ bass: b, high: h, decay: 0.86, spin: (time ?? 0) * 0.02, twist: 0.55 });
-            // The tangent flow is spatial too: only the mode that owns the contour
-            // look may see it, otherwise the silhouette bleeds into the others.
-            setContourGain(cameraActive() && _camShapeOn ? 0.020 : 0.0);
             const _tc = cameraTouch();
             setCameraShape({
-                gain: cameraActive() ? _camShapeOn : 0.0,
+                gain: cameraActive() ? 1.0 : 0.0,
                 x: _tc.x,
-                y: 1.0 - _tc.y,
+                y: _tc.y,
             });
         });
         // The variant follows the selected mode; 'k' flips between the two looks.
@@ -1126,6 +1163,36 @@
           _loadPlaylist(dt.files);
         }
       });
+      // Demo tracks: a visitor hears the visualiser in one tap, no file picking.
+      const DEMO_TRACKS = {
+        'obedience':     { title: 'Obedience',     src: '/audio/demos/obedience.mp3' },
+        'buy-something': { title: 'Buy something', src: '/audio/demos/buy-something.mp3' },
+      };
+
+      async function _startDemo(id, btn) {
+        const demo = DEMO_TRACKS[id];
+        if (!demo) return;
+        if (!engineReady) { alert('Движок не готов — не удалось загрузить WASM.'); return; }
+        btn.disabled = true;
+        try {
+          const res = await fetch(demo.src);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const blob = await res.blob();
+          const file = new File([blob], demo.title + '.mp3', { type: 'audio/mpeg' });
+          await _loadPlaylist([file]);
+        } catch (e) {
+          btn.disabled = false;
+          alert('Не удалось загрузить демо:\n' + e.message);
+        }
+      }
+
+      document.querySelectorAll('.demo-track').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          _startDemo(btn.dataset.demo, btn);
+        });
+      });
+
       dropOverlay.addEventListener('click', () => fileInput.click());
       fileInput.addEventListener('change', () => {
         if (fileInput.files.length) _loadPlaylist(fileInput.files);

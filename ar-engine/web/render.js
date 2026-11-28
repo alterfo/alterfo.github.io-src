@@ -8,7 +8,7 @@
 import { WIDTH, HEIGHT, PREVIEW_WIDTH, PREVIEW_HEIGHT } from './renderer.js';
 import { cameraMotion, cameraApproach } from './camera.js';
 
-const _SHADER_VER = '20261130e';
+const _SHADER_VER = '20261130s';
 
 // UBO layout (96 bytes = 24 × f32/u32):
 //   [0] beat_pulse  [1] hue_shift  [2] blend_mode  [3] width

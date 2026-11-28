@@ -48,29 +48,43 @@ struct Uniforms {
     flow_twist   : f32,  // tunnel twist per unit depth
     flow_phase   : f32,  // integrated tunnel travel (never time*rate)
     contour_gain : f32,  // camera contour influence on the shape
-    cam_gain     : f32,  // camera image influence on the shape
-    cam_px       : f32,  // camera motion centroid, 0..1
+    cam_gain     : f32,  // 1 while the camera is live — gates the shift
+    cam_px       : f32,  // motion centroid 0..1
     cam_py       : f32,
+    cam_motion   : f32,  // 0..1 frame-to-frame camera change
+    cam_approach : f32,  // -1 retreat .. +1 approach
 };
 
 @group(0) @binding(0) var<uniform>             u         : Uniforms;
 @group(0) @binding(1) var<storage, read_write> particles : array<Particle>;
 @group(0) @binding(2) var                   trail_tex : texture_2d<f32>;
-@group(0) @binding(3) var                   cam_tex   : texture_2d<f32>;
 
-fn cam_lum(q: vec2<f32>) -> f32 {
-    let dims = vec2<f32>(textureDimensions(cam_tex));
-    let c    = clamp(vec2<i32>(clamp(q, vec2f(0.0), vec2f(1.0)) * dims),
-                     vec2<i32>(0, 0), vec2<i32>(i32(dims.x) - 1, i32(dims.y) - 1));
-    let rgb = textureLoad(cam_tex, c, 0).rgb;
-    return dot(rgb, vec3f(0.299, 0.587, 0.114));
-}
-
-fn cam_grad(q: vec2<f32>) -> vec2<f32> {
-    let e = 1.5 / 640.0;
-    let gx = cam_lum(q + vec2f(e, 0.0)) - cam_lum(q - vec2f(e, 0.0));
-    let gy = cam_lum(q + vec2f(0.0, e)) - cam_lum(q - vec2f(0.0, e));
-    return vec2f(gx, gy) * 0.5;
+fn cam_shift(part: Particle) -> Particle {
+    // Movement must be visible wherever it happens. A centroid shift alone does
+    // nothing when the motion sits in the middle of the frame, so the figure also
+    // twists and breathes by the motion magnitude. Rotation and a small scale keep
+    // everything inside the frame, unlike a positional scale that piled particles
+    // onto the walls.
+    if (u.cam_gain < 0.001) { return part; }
+    var q = part;
+    let m   = clamp(u.cam_motion * 5.0, 0.0, 1.0);
+    let ap  = clamp(u.cam_approach, -1.0, 1.0);
+    let cxy = vec2f(u.cam_px, u.cam_py) - vec2f(0.5);
+    // Fixed rotation direction: flipping it with the centroid made the field shiver
+    // instead of reacting. The size, not the rotation, carries the direction.
+    let ang  = 0.22 * m;
+    let rc   = vec2f(cos(ang), sin(ang));
+    let d    = q.pos - vec2f(0.5);
+    let rot  = vec2f(d.x * rc.x - d.y * rc.y, d.x * rc.y + d.y * rc.x);
+    // Leaning in grows the figure, leaning back shrinks it.
+    let swell = 1.0 + 0.16 * ap;
+    // Shrink toward the centre instead of letting the clamp flatten particles onto
+    // the walls: the fit factor keeps every point inside the frame.
+    let raw = rot * swell + cxy * (0.18 * m);
+    let lim = vec2f(0.5) / max(abs(raw), vec2f(0.0001));
+    let fit = min(1.0, min(lim.x, lim.y));
+    q.pos = vec2f(0.5) + raw * fit;
+    return q;
 }
 
 fn contour_at(q: vec2<f32>) -> f32 {
@@ -78,19 +92,6 @@ fn contour_at(q: vec2<f32>) -> f32 {
     let c    = clamp(vec2<i32>(clamp(q, vec2f(0.0), vec2f(1.0)) * dims),
                      vec2<i32>(0, 0), vec2<i32>(i32(dims.x) - 1, i32(dims.y) - 1));
     return clamp(textureLoad(trail_tex, c, 0).r, 0.0, 1.0);
-}
-
-fn cam_shape(part: Particle) -> Particle {
-    if (u.cam_gain < 0.001) { return part; }
-    var q = part;
-    let c  = contour_at(q.pos);
-    let g  = contour_grad(q.pos);
-    let t  = vec2f(-g.y, g.x);
-    let toC = vec2f(u.cam_px, u.cam_py) - q.pos;
-    q.pos = clamp(q.pos + t * (c * 0.045 * u.cam_gain)
-                        + toC * (c * 0.030 * u.cam_gain),
-                  vec2f(0.0), vec2f(1.0));
-    return q;
 }
 
 fn contour_grad(q: vec2<f32>) -> vec2<f32> {
@@ -170,12 +171,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     // The camera image itself shapes the figure: particles slide along the video's
     // luminance gradient (toward what is visible) and drift toward the motion centroid.
-    if (u.cam_gain > 0.001) {
-        p.vel += cam_grad(p.pos) * (cam_lum(p.pos) * u.cam_gain);
-        let toCentre = vec2f(u.cam_px, u.cam_py) - p.pos;
-        p.vel += toCentre * (0.00035 * u.cam_gain);
-    }
-
     // =========================================================================
     // FLOW / HEX-TUNNEL MODE — nested rotating hexagons in perspective. Each
     // particle owns one point on one hexagon edge; travel along the tunnel axis
@@ -198,8 +193,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // The tunnel radius breathes with the contour field, so the camera bends the
         // hexagon geometry itself.
         let rad   = 1.10 * (1.0 + u.energy * 0.10 + u.bass * 0.06)
-                  * (1.0 - 0.35 * u.contour_gain * contour_at(vec2f(travel, 0.5)))
-                  * (0.82 + 0.36 * cam_lum(vec2f(travel, 0.5)));
+                  * (0.85 + 0.30 * clamp(u.cam_motion * 3.0, 0.0, 1.0));
         let edge  = floor(uf01(s2) * 6.0);
         let base  = edge * 1.04719755 + u.flow_twist * travel + u.time * 0.12 + u.mid * 0.35;
         let a1    = base + 1.04719755;
@@ -208,7 +202,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         var xy = pt * rad;
 
         // slow oscillating tilt — the swirl breathes around its own axis
-        let tilt = 0.34 * sin(u.time * 0.11 + u.beat_pulse * 0.5);
+        // No beat term here: a 0..1 spike on every kick tilted the tunnel ~28° at once.
+        let tilt = 0.34 * sin(u.time * 0.11);
         let ct = cos(tilt);
         let st = sin(tilt);
         xy = vec2f(xy.x * ct - xy.y * st, xy.x * st + xy.y * ct);
@@ -224,7 +219,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         p.age = travel;
         p.hue = fract(0.56 - travel * 0.16 + u.hue_base * 0.5);
 
-        p = cam_shape(p);
+        p = cam_shift(p);
         particles[i] = p;
         return;
     }
@@ -304,7 +299,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             p.age = 1.0;
         }
 
-        p = cam_shape(p);
+        p = cam_shift(p);
         particles[i] = p;
         return;
     }
@@ -427,7 +422,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let hue_var = (uf01(uhash(p.seed + 34u)) - 0.5) * 0.10;
         p.hue = clamp(mix(0.09, 0.58, smoothstep(0.28, 0.72, t_r)) + hue_var, 0.01, 0.70);
 
-        p = cam_shape(p);
+        p = cam_shift(p);
         particles[i] = p;
         return;
     }
@@ -476,12 +471,16 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     p.vel += curl2d(p.pos, u.time) * u.noise_str;
 
     // ---- Soft canvas boundary ----
-    let bnd  = 0.04;
-    let push = orbit * 6.0;
-    if p.pos.x < bnd           { p.vel.x += (bnd - p.pos.x) * push; }
-    if p.pos.x > 1.0 - bnd     { p.vel.x -= (p.pos.x - 1.0 + bnd) * push; }
-    if p.pos.y < bnd           { p.vel.y += (bnd - p.pos.y) * push; }
-    if p.pos.y > 1.0 - bnd     { p.vel.y -= (p.pos.y - 1.0 + bnd) * push; }
+    // Quadratic pull toward the centre. The old wall spring was proportional to the
+    // orbit force, which is far weaker than the vortex outflow, so particles drifted
+    // out and stuck to the clamp.
+    let bnd  = 0.07;
+    let edge = min(min(p.pos.x, 1.0 - p.pos.x), min(p.pos.y, 1.0 - p.pos.y));
+    if (edge < bnd) {
+        let inward = (bnd - edge) / bnd;
+        let dir    = normalize(vec2f(0.5) - p.pos + vec2f(0.0001));
+        p.vel += dir * (inward * inward * 0.010);
+    }
 
     // ---- Damping + integrate ----
     p.vel *= 0.97;
@@ -519,6 +518,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         p.hue = fract(phues[np] + u.hue_base + (uf01(uhash(s4 + 1u)) - 0.5) * 0.06);
     }
 
-    p = cam_shape(p);
+        p = cam_shift(p);
         particles[i] = p;
 }

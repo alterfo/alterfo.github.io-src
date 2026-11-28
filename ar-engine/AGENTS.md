@@ -161,6 +161,11 @@ timbre_hue, timbre_sat, timbre_weight, _p3, _p4, _p5`. JS writer = `_drawArr` in
   there. `cam_shape(p)` runs right before every `particles[i] = p` store and nudges the
   position along the contour tangent plus a pull toward the motion centroid; `cam_gain` is
   1.0 while the camera is live and 0 otherwise.
+- **Every camera-reactive mode starts the camera itself**: `setMode` computes
+  `wantsCamera = hydra || camMotion || ifs` and calls `startCamera()` when it is off. Without this
+  the owner repeatedly reported "no reaction" while the webcam was simply not running.
+- **Fractal answers approach only**: zoom (`1 - 0.55*appr`), constant (`+0.60*appr`) and colour.
+  No pan — the owner explicitly rejected it.
 - **Named UBO offsets**: `U` in `render.js` maps each tail field to its float index, and
   `render_ubo.test.mjs` checks every entry against the WGSL struct by name. Magic indices
   drifted by one twice; each drift silently wrote into the palette.
@@ -200,6 +205,11 @@ timbre_hue, timbre_sat, timbre_weight, _p3, _p4, _p5`. JS writer = `_drawArr` in
   `_kalModeIdx`/`_kalPrevIdx` and restarts `_kalClock`; the frame tick only crossfades for
   1.6 s, and `k` flips between the two modes. Do not reintroduce the 22-second auto cycle —
   the owner asked to choose the look explicitly.
+- **Demo tracks live in `/ar` only**: the drop overlay carries two buttons
+  (`data-demo="obedience" | "buy-something"`) that fetch `/audio/demos/*.mp3`, wrap the blob in a
+  `File` and hand it to `_loadPlaylist([file])`. The click must `stopPropagation()` — the overlay
+  itself opens the file picker. The files sit in the site's `public/audio/demos/`, so the URL is
+  absolute (`/audio/demos/…`) and works from `/ar/`. The owner rejected the same player on the home page.
 - Plan files live in `docs/plans/` (git-ignored, local only).
 
 ## Parked modes (2026-11-29)

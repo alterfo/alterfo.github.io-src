@@ -209,8 +209,8 @@ fn ifs_color(uv: vec2<f32>, faT: f32, sz: vec2<i32>, szf: vec2<f32>) -> vec3<f32
     // Driven by approach / retreat only: the camera image is not sampled here.
     let appr = clamp(u.cam_approach, -1.0, 1.0);
 
-    let m  = vec2<f32>(u.touch_x, u.touch_y) * (0.10 + 0.30 * abs(appr));
-    var p  = (uv * 2.0 - vec2<f32>(1.0)) * vec2<f32>(faT, 1.0) - m;
+    // No pan: the fractal must answer approach/retreat with zoom and colour only.
+    var p  = (uv * 2.0 - vec2<f32>(1.0)) * vec2<f32>(faT, 1.0);
 
     // Music owns the shape: bass stretches the constant, high sharpens it, the beat
     // breathes the whole field. Contours bias it locally so they read as part of it.
@@ -218,13 +218,13 @@ fn ifs_color(uv: vec2<f32>, faT: f32, sz: vec2<i32>, szf: vec2<f32>) -> vec3<f32
     let bass  = u.hydra_bass;
     let high  = u.hydra_high;
     let pulse = 1.0 + 0.28 * beat;
-    p = p / max(pulse, 0.4) * (1.0 - 0.30 * appr);
+    p = p / max(pulse, 0.4) * (1.0 - 0.55 * appr);
 
     let ccBase = 0.92
                + 0.30 * sin(u.time * 0.16 + beat * 1.4)
                + 0.26 * bass
                + 0.14 * high
-               + 0.34 * appr;
+               + 0.60 * appr;
 
     for (var i = 0; i < 8; i = i + 1) {
         let cc = ccBase + 0.020 * bass * f32(i);
@@ -238,9 +238,10 @@ fn ifs_color(uv: vec2<f32>, faT: f32, sz: vec2<i32>, szf: vec2<f32>) -> vec3<f32
     let bands = 0.5 + 0.5 * sin(rad * 1.7 - u.time * 0.35 + high * 3.0);
 
     let tintA = hpal(0.06 + 0.42 * lobes + 0.22 * bass + 0.03 * u.time);
-    let tintB = hpal(0.55 + 0.30 * bands + 0.18 * high + 0.12 * appr);
+    let tintB = hpal(0.55 + 0.30 * bands + 0.18 * high + 0.28 * appr);
     var col = mix(tintA, tintB, clamp(rad * 0.7, 0.0, 1.0));
-    col = col * (0.55 + 0.85 * lobes) * (0.65 + 1.35 * bass + 0.75 * beat);
+    col = col * (0.55 + 0.85 * lobes) * (0.65 + 1.35 * bass + 0.75 * beat)
+              * (1.0 + 0.45 * appr);
     col = col + vec3<f32>(0.85, 0.93, 1.00) * smoothstep(0.75, 1.0, lobes) * (0.30 + 0.50 * high);
     col = col + vec3<f32>(0.55, 0.80, 1.00) * smoothstep(0.4, 1.0, abs(appr)) * 0.30;
     return tonemap(max(col, vec3<f32>(0.0)));
@@ -314,8 +315,10 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
     // Scale viewport pixel coords to fb_tex texel coords so the render pass
     // works correctly at any target resolution (preview 960×540 or full 1920×1080).
     let fb_sz = textureDimensions(fb_tex);
-    let uv    = (vec2<f32>(f32(ix), f32(iy)) + 0.5)
+    let uvRaw = (vec2<f32>(f32(ix), f32(iy)) + 0.5)
                 / vec2<f32>(f32(u.width), f32(u.height));
+    let uv = uvRaw;
+
     let coord = clamp(
         vec2<i32>(uv * vec2<f32>(f32(fb_sz.x), f32(fb_sz.y))),
         vec2<i32>(0, 0),

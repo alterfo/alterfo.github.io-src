@@ -1,5 +1,18 @@
 # VitePress config & design system
 
+## Demo tracks
+
+The home page carries no audio player: the owner removed it 2026-11-28 and moved the demo
+tracks into `/ar`, where a visitor needs sound for the visualiser anyway
+(`public/audio/demos/*.mp3`, 128 kbps, two buttons in the drop overlay — see
+`ar-engine/AGENTS.md`). Rules if a player ever returns to a page here:
+
+- One `<audio>` per page; `silenceOthers(el)` pauses and unloads every peer before playback.
+- `onBeforeUnmount` pauses, clears `src` and calls `load()`, otherwise the track keeps playing
+  after leaving the page and two songs overlap.
+- The Portfolio layout sits inside `<ClientOnly>`, so its markup is absent from
+  `dist/index.html`; verify in a browser, not by grepping the build.
+
 ## Design system «Spiral»
 
 **Cool-graphite ground + jewel-tone accents**, dark-only, shared by the home page, the

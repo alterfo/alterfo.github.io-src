@@ -18,6 +18,8 @@ let _gridCtx = null;
 let _prevGrid = null;
 let _motion = 0;
 let _area = 0;
+let _areaFast = 0;
+let _areaSlow = 0;
 let _approach = 0;
 const _motionHist = [0, 0, 0];
 const _touch = { x: 0.5, y: 0.5, press: 0, stamp: 0, hold: 0 };
@@ -133,10 +135,17 @@ function _updateMotion() {
     _motionHist[1] = _motionHist[0];
     _motionHist[0] = _motion;
 
-    const dArea = changed - _area;
+    // Approach / retreat from the size of the moving region: leaning in makes the
+    // silhouette cover more of the frame, leaning back shrinks it. Two EMA windows
+    // give a band-limited derivative, far steadier than diffing the raw area.
     _area = changed;
-    const apprTarget = Math.max(-1, Math.min(1, dArea * 22));
-    _approach += (apprTarget - _approach) * (Math.abs(apprTarget) > Math.abs(_approach) ? 0.20 : 0.04);
+    _areaFast += (changed - _areaFast) * 0.25;
+    _areaSlow += (changed - _areaSlow) * 0.06;
+    const growth = (_areaFast - _areaSlow) * 14;
+    const apprTarget = Math.max(-1, Math.min(1, growth));
+    // Symmetric smoothing: both directions must feel the same, otherwise the field
+    // keeps drifting after the hand stops.
+    _approach += (apprTarget - _approach) * 0.12;
 }
 
 export function uploadCamera() {
