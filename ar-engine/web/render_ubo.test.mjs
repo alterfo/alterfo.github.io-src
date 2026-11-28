@@ -83,6 +83,7 @@ test('every named uniform offset matches the WGSL field', () => {
         time: 'time', hydraRot: 'hydra_rot', linesMode: 'lines_mode', kalMode: 'kal_mode',
         kalPrev: 'kal_prev', kalFade: 'kal_fade', plume: 'plume', ifs: 'ifs',
         touchX: 'touch_x', touchY: 'touch_y', touchPress: 'touch_press', silk: 'silk',
+        cosmos: 'cosmos_mode', energy: 'energy',
     };
     const block = js.slice(js.indexOf('export const U = {'), js.indexOf('};', js.indexOf('export const U = {')));
     const declared = [...block.matchAll(/(\w+)\s*:\s*(\d+)/g)];

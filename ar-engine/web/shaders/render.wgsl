@@ -38,6 +38,10 @@ struct RenderUniforms {
     c1         : vec4<f32>,
     c2         : vec4<f32>,
     c3         : vec4<f32>,
+    // Appended after the palette: the header above is full, inserting a field there
+    // would shift c0..c3. Offsets 192 / 196, struct rounds up to 208 bytes.
+    cosmos_mode : f32,  // 1.0 when the fractal mandala owns the frame
+    energy      : f32,  // 0..1 smoothed overall RMS, drives the mandala phase
 };
 
 @group(0) @binding(0) var<uniform> u      : RenderUniforms;
@@ -208,6 +212,10 @@ fn chrome_env(uv: vec2<f32>, rot: f32) -> vec3<f32> {
 fn ifs_color(uv: vec2<f32>, faT: f32, sz: vec2<i32>, szf: vec2<f32>) -> vec3<f32> {
     // Driven by approach / retreat only: the camera image is not sampled here.
     let appr = clamp(u.cam_approach, -1.0, 1.0);
+    // The other camera channels: a hand pulls the seed, motion jitters it, a press blooms.
+    let camMove = clamp(u.cam_motion, 0.0, 1.0);
+    let camPress = clamp(u.touch_press, 0.0, 1.0);
+    let hand = vec2<f32>(u.touch_x, -u.touch_y);
 
     // No pan: the fractal must answer approach/retreat with zoom and colour only.
     var p  = (uv * 2.0 - vec2<f32>(1.0)) * vec2<f32>(faT, 1.0);
@@ -219,12 +227,14 @@ fn ifs_color(uv: vec2<f32>, faT: f32, sz: vec2<i32>, szf: vec2<f32>) -> vec3<f32
     let high  = u.hydra_high;
     let pulse = 1.0 + 0.28 * beat;
     p = p / max(pulse, 0.4) * (1.0 - 0.55 * appr);
+    p = p - hand * (0.35 * camMove);
 
     let ccBase = 0.92
                + 0.30 * sin(u.time * 0.16 + beat * 1.4)
                + 0.26 * bass
                + 0.14 * high
-               + 0.60 * appr;
+               + 0.60 * appr
+               + 0.16 * camMove * (0.5 + 0.5 * sin(u.time * 1.7));
 
     for (var i = 0; i < 8; i = i + 1) {
         let cc = ccBase + 0.020 * bass * f32(i);
@@ -244,6 +254,7 @@ fn ifs_color(uv: vec2<f32>, faT: f32, sz: vec2<i32>, szf: vec2<f32>) -> vec3<f32
               * (1.0 + 0.45 * appr);
     col = col + vec3<f32>(0.85, 0.93, 1.00) * smoothstep(0.75, 1.0, lobes) * (0.30 + 0.50 * high);
     col = col + vec3<f32>(0.55, 0.80, 1.00) * smoothstep(0.4, 1.0, abs(appr)) * 0.30;
+    col = col * (1.0 + 0.45 * camPress);
     return tonemap(max(col, vec3<f32>(0.0)));
 }
 
@@ -307,6 +318,65 @@ fn lines_layer(uv: vec2<f32>) -> vec3<f32> {
     return tint * l * (0.22 + 0.35 * u.hydra_bass);
 }
 
+// Cosine palette (Inigo Quilez form). Kept separate from hpal(): the mandala needs the
+// saturated teal/magenta cycle, the older modes rely on hpal's muted ramp.
+fn cosmic_palette(t: f32) -> vec3<f32> {
+    let a = vec3<f32>(0.5, 0.5, 0.5);
+    let b = vec3<f32>(0.5, 0.5, 0.5);
+    let c = vec3<f32>(1.0, 1.0, 1.0);
+    let d = vec3<f32>(0.263, 0.416, 0.557);
+    return a + b * cos(6.28318 * (c * t + d));
+}
+
+// Fractal mandala: four domain folds, radius-tinted, phase driven by the audio level.
+// Ported from a Shadertoy: the original averaged FFT bins (getFreq); here the smoothed
+// band envelopes stand in — bass owns the travel speed, the high band tints, RMS is the
+// volume term. Time speed is much slower than the original (1.9) on purpose.
+fn cosmos_color(uvIn: vec2<f32>, faT: f32) -> vec3<f32> {
+    var uv  = (uvIn * 2.0 - vec2<f32>(1.0)) * vec2<f32>(faT, 1.0);
+
+    // Camera shares the same drive as every other mode: the hand carries the
+    // mandala's centre, leaning in zooms the folds, motion spins the phase faster.
+    let camMove = clamp(u.cam_motion, 0.0, 1.0);
+    let camLean = clamp(u.cam_approach, -1.0, 1.0);
+    let camPress = clamp(u.touch_press, 0.0, 1.0);
+    // Neither translation nor rotation: the folds are a square fract() lattice, so
+    // rotating or sliding uv swaps the whole picture for a different one. The camera
+    // moves colour, phase and glow only — the mandala keeps its shape.
+    uv = uv * (1.0 - 0.05 * camLean);
+    let uv0 = uv;
+
+    let bass = clamp(u.hydra_bass, 0.0, 1.0);
+    let mid  = clamp(u.hydra_high, 0.0, 1.0);
+    let vol  = clamp(u.energy, 0.0, 1.0);
+    let t    = u.time;
+
+    var col = vec3<f32>(0.0);
+
+    for (var i = 0; i < 4; i = i + 1) {
+        uv = fract(uv * 1.5) - vec2<f32>(0.5);
+
+        var d = length(uv) * exp(-length(uv0));
+        let tint = cosmic_palette(length(uv0) + f32(i) * 0.4 + t * 0.4 + mid + bass * 0.35
+                                 + u.touch_x * 0.15 + u.touch_y * 0.15);
+
+        let speed = t * (1.10 + 1.40 * bass + 1.20 * camMove);
+        d = sin(d * 10.0 + speed + vol * 12.0) / 10.0;
+        d = abs(d);
+        // The original divides by d unguarded; at a node that is +inf, which turns the
+        // whole frame into one white blob. Clamp the divisor, then tonemap the sum.
+        d = pow(0.008 / max(d, 0.0008), 1.9);
+
+        col = col + tint * d;
+    }
+
+    // Corner falloff; the original lets this go negative, which makes pow() NaN.
+    let r = length(uv0);
+    col = col * max(1.0 - r * 0.5, 0.0);
+    col = pow(max(col, vec3<f32>(0.0)), vec3<f32>(0.9));
+    return tonemap(col * (0.55 + 0.10 * camMove + 0.22 * camPress));
+}
+
 @fragment
 fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
     let ix = i32(in.pos.x);
@@ -343,6 +413,8 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
         col = textureLoad(silk_tex, sc, 0).rgb
             + chrome_env(uv, u.cam_spin * 0.35 + u.hydra_rot) * 0.55
             + pix.rgb * 0.25;
+    } else if (u.cosmos_mode > 0.5) {
+        col = cosmos_color(uv, f32(fb_sz.x) / f32(fb_sz.y));
     } else if (u.ifs > 0.5) {
         let tsz = vec2<i32>(textureDimensions(trail_tex));
         let tsf = vec2<f32>(f32(tsz.x), f32(tsz.y));
@@ -396,7 +468,7 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
         col = pow(col, vec3<f32>(u.gamma));
     }
 
-    let selfColoured = u.silk > 0.5 || u.ifs > 0.5 || u.plume > 0.5;
+    let selfColoured = u.silk > 0.5 || u.ifs > 0.5 || u.plume > 0.5 || u.cosmos_mode > 0.5;
     if (u.hydra < 0.5 && !selfColoured) {
         let lum = dot(col, vec3<f32>(0.2126, 0.7152, 0.0722));
         let pal = palette_lookup(lum);

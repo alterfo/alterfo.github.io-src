@@ -27,6 +27,9 @@ let _loop     = false;
 let _startOffset = 0;
 let _startTime = 0;
 let _liveNode = null;   // MediaStreamAudioSourceNode when in tab-capture mode
+let _micStream = null;  // getUserMedia stream — tracks are stopped on every source switch
+let _silentGain = null; // muted sink that keeps the capture worklet pulled
+let _safari = null;
 let _recordDest = null; // MediaStreamAudioDestinationNode — audio tap for recording
 
 let _currentFrame = _emptyFrame();
@@ -40,6 +43,22 @@ function _emptyFrame() {
         beat_pulse: 0, onset: [0, 0, 0, 0], tempo_bpm: 0,
         centroid: 0, tonal: 0,
     };
+}
+
+// Safari refuses to start audio for a context created or resumed outside the click
+// handler, and the demo/fetch path awaits before it touches the context. Call this
+// synchronously from the gesture, before any await.
+export function isSafari() {
+    if (_safari === null) {
+        const ua = navigator.userAgent || '';
+        _safari = /Safari/.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|Android/i.test(ua);
+    }
+    return _safari;
+}
+
+export function unlockAudio() {
+    _createContext();
+    if (_audioCtx.state !== 'running') _audioCtx.resume().catch(() => {});
 }
 
 // Call once after WASM is loaded. engine = { init, reset, pushSamples, getFrame, mod }.
@@ -70,6 +89,7 @@ export async function loadFile(file) {
 // Returns { name } where name is the captured stream label.
 export async function connectStream({ preferCurrentTab = false } = {}) {
     await _ensureContext();
+    if (_audioCtx.state === 'suspended') await _audioCtx.resume().catch(() => {});
     _stopSource();
 
     // Chrome requires video:true in the picker; we stop it immediately.
@@ -97,11 +117,7 @@ export async function connectStream({ preferCurrentTab = false } = {}) {
     _prevBeatPulse  = 0;
     _audioBuffer    = null;
 
-    _captureNode = new AudioWorkletNode(_audioCtx, 'audio-capture-processor', {
-        numberOfInputs: 1, numberOfOutputs: 0,
-        channelCount: 2, channelCountMode: 'explicit',
-    });
-    _captureNode.port.onmessage = _onSamples;
+    _captureNode = _makeCaptureNode(2);
 
     _liveNode = _audioCtx.createMediaStreamSource(stream);
     _liveNode.connect(_captureNode);
@@ -115,6 +131,51 @@ export async function connectStream({ preferCurrentTab = false } = {}) {
     _raf();
 
     return { name: audioTracks[0].label || 'Live audio' };
+}
+
+// Live microphone input: analyse the room, no playback, no speaker output.
+// The stream is never connected to destination — that would feedback the speakers.
+export async function connectMic() {
+    await _ensureContext();
+    // A context created before the click (or restored from bfcache) can still be
+    // suspended; a suspended context never runs the worklet and every frame is zero.
+    if (_audioCtx.state === 'suspended') await _audioCtx.resume().catch(() => {});
+    _stopSource();
+
+    let stream;
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false,
+                sampleRate: 44100,
+            },
+        });
+    } catch (e) {
+        throw new Error('Микрофон недоступен: ' + (e.message || e.name));
+    }
+
+    if (_eng) _eng.reset();
+    _beatTimestamps = [];
+    _prevBeatPulse  = 0;
+    _audioBuffer    = null;
+    _micStream      = stream;
+
+    _captureNode = _makeCaptureNode(1);
+
+    _liveNode = _audioCtx.createMediaStreamSource(stream);
+    _liveNode.connect(_captureNode);
+    if (_recordDest) _liveNode.connect(_recordDest);
+
+    _startOffset = 0;
+    _startTime   = _audioCtx.currentTime;
+    _playing     = true;
+
+    stream.getAudioTracks()[0]?.addEventListener('ended', _stopSource);
+    _raf();
+
+    return { name: 'Микрофон' };
 }
 
 export function setLoop(v) { _loop = v; }
@@ -146,13 +207,7 @@ export function play(offset = 0) {
     if (_audioCtx.state === 'suspended') _audioCtx.resume();
 
     // Capture node (analysis path — no audio output)
-    _captureNode = new AudioWorkletNode(_audioCtx, 'audio-capture-processor', {
-        numberOfInputs: 1,
-        numberOfOutputs: 0,
-        channelCount: _audioBuffer.numberOfChannels,
-        channelCountMode: 'explicit',
-    });
-    _captureNode.port.onmessage = _onSamples;
+    _captureNode = _makeCaptureNode(_audioBuffer.numberOfChannels);
 
     // Playback source
     _source = _audioCtx.createBufferSource();
@@ -193,6 +248,18 @@ export function resume() {
 }
 
 export function isPlaying() { return _playing; }
+
+// Which input currently feeds the engine, and whether the microphone is still open.
+export function getInputKind() {
+    if (_micStream) return 'mic';
+    if (_liveNode)  return 'stream';
+    if (_source)    return 'file';
+    return 'none';
+}
+export function getMicTrackState() {
+    const t = _micStream?.getAudioTracks()[0];
+    return t ? t.readyState : 'none';
+}
 export function isEnded()   { return _ended; }
 
 // Approximate playback position in seconds.
@@ -207,15 +274,43 @@ export function getAudioFrame() { return _currentFrame; }
 
 // ---- internals ----
 
-async function _ensureContext() {
-    if (_audioCtx) return;
-    _audioCtx = new AudioContext({ sampleRate: 44100 });
-    await _audioCtx.audioWorklet.addModule('audio-processor.js');
-    _workletReady = true;
+function _createContext() {
+    if (_audioCtx) return _audioCtx;
+    // Safari has ignored the sampleRate option on some versions; fall back to default.
+    try { _audioCtx = new AudioContext({ sampleRate: 44100 }); }
+    catch (_) { _audioCtx = new AudioContext(); }
     // Persistent audio tap for the recorder. Every playback/live source connects to
     // it (in addition to the speakers), so record.js can mux the audio into the .webm.
     // Lives for the AudioContext's lifetime; its track is never stopped by the recorder.
     _recordDest = _audioCtx.createMediaStreamDestination();
+    return _audioCtx;
+}
+
+async function _ensureContext() {
+    _createContext();
+    if (_workletReady) return;
+    if (!_audioCtx.audioWorklet) {
+        throw new Error('AudioWorklet не поддерживается — нужен Safari 14.1+ или Chrome 66+');
+    }
+    await _audioCtx.audioWorklet.addModule('audio-processor.js');
+    _workletReady = true;
+}
+
+// Analysis-only capture node. Safari never pulls a node that has no outputs, so the
+// worklet gets a muted output path to the speakers; the processor writes nothing.
+function _makeCaptureNode(channelCount) {
+    const node = new AudioWorkletNode(_audioCtx, 'audio-capture-processor', {
+        numberOfInputs: 1, numberOfOutputs: 1,
+        channelCount, channelCountMode: 'explicit',
+    });
+    node.port.onmessage = _onSamples;
+    if (!_silentGain) {
+        _silentGain = _audioCtx.createGain();
+        _silentGain.gain.value = 0;
+        _silentGain.connect(_audioCtx.destination);
+    }
+    node.connect(_silentGain);
+    return node;
 }
 
 // MediaStream carrying the currently-playing audio (for muxing into a recording).
@@ -230,6 +325,11 @@ function _stopSource() {
         _source = null;
     }
     if (_liveNode) { _liveNode.disconnect(); _liveNode = null; }
+    // Never leave the microphone open after switching to a file or a tab capture.
+    if (_micStream) {
+        _micStream.getTracks().forEach(t => t.stop());
+        _micStream = null;
+    }
     _playing = false;
 }
 

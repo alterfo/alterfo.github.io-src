@@ -8,9 +8,9 @@
 
 import { SIM_WIDTH, SIM_HEIGHT, getRecommendedParticleCount, getGpuTier } from './renderer.js';
 import { createTimbreSmoother } from './timbre_color.js';
-import { cameraMotionNorm, cameraApproachNorm } from './camera.js';
+import { cameraDrive } from './camera.js';
 
-const _SHADER_VER = '20261130t';
+const _SHADER_VER = '20261129h';
 
 // Set at initParticlePipeline() time based on detected GPU tier.
 // Exported as let so callers (record.js etc.) can read the live value.
@@ -24,12 +24,12 @@ let _camShapeGain = 0;
 let _camMotionGain = 0;
 let _camPx = 0.5;
 let _camPy = 0.5;
-let _motionSm = 0;
+let _motionSm = 0;   // mirrored from the shared camera drive
 let PARTICLE_COUNT = 500_000;
 
 const PARTICLE_STRIDE  = 8 * 4;  // bytes per particle (8 floats)
 const UPDATE_UBO_BYTES = 140;   // 33 floats: flow_phase, contour_gain, cam_gain, cam_px, cam_py
-const DRAW_UBO_BYTES   = 48;    // 12 floats; added timbre hue/sat/weight (+ padding)
+const DRAW_UBO_BYTES   = 72;    // 18 floats: 12 header + 6 camera shaping values
 
 // Live-tunable Nova iris parameters — change from the browser console via
 // window.nova.set({ ... }). Defaults reproduce the built-in look.
@@ -64,8 +64,10 @@ export function setContourSource(fn) { _contourViewFnRef = fn; }
 export function setCameraSource(fn) { _camViewFnRef = fn; }
 export function setContourGain(v) { _camGain = v; }
 export function setCameraMotionGain(v) { _camMotionGain = v; }
-// Spatial camera response is gone: only the motion scalar reaches the shader.
-export function setCameraShape() {}
+// cam_gain in the compute shader: 0 made cam_shift() a no-op, so particle modes had no
+// positional camera response at all. The centroid itself now comes from cameraDrive().
+export function setCameraShape({ gain = 0 } = {}) { _camShapeGain = gain ? 1 : 0; }
+export function cameraShapeGain() { return _camShapeGain; }
 
 export function setNovaParams(params = {}) {
     for (const [k, v] of Object.entries(params)) {
@@ -267,11 +269,16 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         _prevTime = time;
 
         // Camera motion changes how fast the field runs, never where the particles are:
-        // a positional offset piled everything against the frame edges. Smoothed with
-        // tau 0.30 s because the raw signal is noisy frame to frame.
-        const kMot = 1 - Math.exp(-dt / 0.30);
-        _motionSm += ((_camMotionGain > 0.5 ? cameraMotionNorm() : 0) - _motionSm) * kMot;
-        const motionBoost = 1.0 + 2.4 * _motionSm;
+        // a positional offset piled everything against the frame edges. The drive is
+        // already auto-gained and smoothed — no second EMA here.
+        const drive = cameraDrive();
+        _motionSm = _camMotionGain > 0.5 ? drive.move : 0;
+        // The motion centroid was declared but never written: cam_shift multiplied a
+        // constant 0.5 offset, so the shift never tracked the gesture.
+        if (_camMotionGain > 0.5) {
+            _camPx = 0.5 + drive.x * 0.5;
+            _camPy = 0.5 - drive.y * 0.5;
+        }
 
         // Tunnel travel is integrated, never time*rate: a live rate makes it jump.
         if (_flowMode > 0.5) _flowPhase += (0.018 + energy * 0.11 + bass * 0.05) * dt;
@@ -287,7 +294,7 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         // Approach opens the pupil, retreat closes it: the camera drives mydriasis on
         // top of the audio, so leaning in/out reads as the iris reacting.
         // Pupil widens on approach or fast motion, narrows on retreat or stillness.
-        const approach = cameraApproachNorm();
+        const approach = _camMotionGain > 0.5 ? drive.lean : 0;
         const pupilCam = 0.5 + 0.4 * approach + 0.5 * (_motionSm * 2.0 - 0.3);
         // Range is intentionally signed: a negative drive shrinks the pupil below its
         // base radius, so retreat and stillness are visibly different from approach.
@@ -302,14 +309,14 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         _updArr[1]  = _noiseScale * 0.00005;                // orbit_str (no camera boost:
         _updArr[2]  = _noiseSpeed;             // pole_speed: direct
         _updArr[3]  = _noiseStr;                            // shimmer
-        _updArr[4]  = _speed * Math.min(2.0, motionBoost);  // camera = acceleration only
+        _updArr[4]  = _speed;                              // camera no longer accelerates the field
         _updArr[5]  = _lifetime;
         _updArr[6]  = _hueBase;
-        _updArr[7]  = Math.min(1.0, bass + _camMotionGain * _motionSm * 0.55);
+        _updArr[7]  = Math.min(1.0, bass + _camMotionGain * _motionSm * 0.18);
         _updArr[8]  = mid;
         _updArr[9]  = high;
         _updArr[10] = energy;
-        _updArr[11] = Math.min(1.0, beat + _camMotionGain * _motionSm * 0.35);
+        _updArr[11] = Math.min(1.0, beat + _camMotionGain * _motionSm * 0.12);
         _updArr[12] = _prevBeat;
         _updArr[13] = _chladniMode;
         _updArr[14] = _novaMode;
@@ -333,7 +340,7 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         _updArr[31] = _camPx;                  // motion centroid
         _updArr[32] = _camPy;
         _updArr[33] = _motionSm;
-        _updArr[34] = _camMotionGain > 0.5 ? cameraApproachNorm() : 0.0;
+        _updArr[34] = _camMotionGain > 0.5 ? drive.lean : 0.0;
         device.queue.writeBuffer(updateUbo, 0, _updArr);
 
         // Cymatics: compute only ¼ of particles + quarter×4 draw = 4× speedup each.
@@ -355,6 +362,17 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         _drawArr[9] = _nova.bright;   // nova_bright (alpha multiplier)
         _drawArr[10] = _flowMode;     // flow_mode (structural line rendering)
         // [11] padding zero
+        // Camera shaping at draw time: a fixed per-frame transform of the position, so
+        // the integrated vortex field is never rotated cumulatively.
+        const camM   = _motionSm;                                  // already gated
+        const camA   = _camMotionGain > 0.5 ? drive.lean : 0;
+        const camAng = 0.06 * camM;
+        _drawArr[12] = Math.cos(camAng);        // cam_cos
+        _drawArr[13] = Math.sin(camAng);        // cam_sin
+        _drawArr[14] = 1.0 + 0.12 * camA;       // cam_swell
+        _drawArr[15] = drive.x * 0.10 * camM;   // cam_dx
+        _drawArr[16] = -drive.y * 0.10 * camM;  // cam_dy (screen y is down)
+        _drawArr[17] = _camMotionGain > 0.5 ? _camShapeGain : 0;
         device.queue.writeBuffer(drawUbo, 0, _drawArr);
 
         _prevBeat = beat;

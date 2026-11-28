@@ -77,13 +77,17 @@ export function stopCamera() {
     _motionPeak = 0.05;
     _apprPeak = 0.05;
     _prevGrid = null;
+    // motionHist drives cameraMotion(): leaving it frozen kept the drive saturated at
+    // "max gesture" forever after the camera was switched off.
+    _motionHist[0] = 0; _motionHist[1] = 0; _motionHist[2] = 0;
+    _touch.x = 0.5; _touch.y = 0.5; _touch.press = 0;
+    resetCameraDrive();
 }
 
 export function cameraMotion() { return (_motionHist[0] + _motionHist[1] + _motionHist[2]) / 3; }
 export function cameraSpeed() { return _motion; }
 export function cameraTouch() { return _touch; }
 export function cameraApproach() { return _approach; }
-
 /**
  * Motion scaled to a gesture: the raw frame delta is tiny (a hand wave is a few
  * percent of luma), so a fixed multiplier never reaches a visible range.
@@ -96,6 +100,80 @@ export function cameraMotionNorm() {
 export function cameraApproachNorm() {
   const v = _approach / Math.max(0.02, _apprPeak * 0.75);
   return Math.max(-1, Math.min(1, v));
+}
+
+function _clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+function _clamp11(v) { return v < -1 ? -1 : (v > 1 ? 1 : v); }
+
+/**
+ * One camera signal for every consumer. `move`/`lean`/`press` are auto-gained to
+ * 0..1, `x`/`y` are the motion centroid in -1..1 (y up). The dead zone keeps a
+ * motionless frame from trembling; the EMA keeps a single gesture from snapping.
+ * Pure and exported so it is unit-testable without a webcam.
+ */
+export function createDriveSmoother({ tau = 0.12, dead = 0.06 } = {}) {
+  const out = { live: false, move: 0, lean: 0, x: 0, y: 0, press: 0 };
+  let primed = false;
+  const dz = v => {
+    const m = Math.abs(v);
+    var s = m <= dead ? 0 : (m - dead) / (1 - dead);
+    return (v < 0 ? -1 : 1) * s;
+  };
+  return {
+    value: out,
+    step(input, dt) {
+      const a = primed ? 1 - Math.exp(-Math.max(0, dt) / tau) : 1;
+      primed = true;
+      out.live  = !!input.live;
+      out.move  = _clamp01(out.move  + (_clamp01(dz(_clamp01(input.move)))   - out.move)  * a);
+      out.lean  = _clamp11(out.lean  + (_clamp11(dz(_clamp11(input.lean)))   - out.lean)  * a);
+      out.press = _clamp01(out.press + (_clamp01(dz(_clamp01(input.press)))  - out.press) * a);
+      out.x     = _clamp11(out.x     + (_clamp11(input.x)                    - out.x)     * a);
+      out.y     = _clamp11(out.y     + (_clamp11(input.y)                    - out.y)     * a);
+      return out;
+    },
+  };
+}
+
+let _drive = createDriveSmoother();
+let _driveStamp = 0;
+let _pressPeak = 0.08;
+
+/**
+ * Per-frame camera drive, computed once per animation frame and cached: two
+ * consumers in the same frame must see the same numbers, and the EMA must not be
+ * stepped twice. `window.__camTest` injects a synthetic drive for verification
+ * without a webcam.
+ */
+export function cameraDrive() {
+  const test = typeof window !== 'undefined' ? window.__camTest : null;
+  if (test) {
+    return _drive.step({
+      live: true,
+      move: test.move ?? 0, lean: test.lean ?? 0, press: test.press ?? 0,
+      x: test.x ?? 0, y: test.y ?? 0,
+    }, test.dt ?? 0.05);
+  }
+  const now = performance.now();
+  if (now - _driveStamp < 4) return _drive.value;
+  const dt = _driveStamp ? Math.min(0.2, (now - _driveStamp) / 1000) : 0;
+  _driveStamp = now;
+  const pressRaw = _touch.press;
+  _pressPeak = Math.max(_pressPeak * 0.995, pressRaw, 0.08);
+  return _drive.step({
+    live: _on && _prevGrid !== null,
+    move: cameraMotionNorm(),
+    lean: cameraApproachNorm(),
+    press: pressRaw / _pressPeak,
+    x: (_touch.x - 0.5) * 2,
+    y: -(_touch.y - 0.5) * 2,
+  }, dt);
+}
+
+export function resetCameraDrive() {
+  _drive = createDriveSmoother();
+  _driveStamp = 0;
+  _pressPeak = 0.08;
 }
 
 function _updateMotion() {

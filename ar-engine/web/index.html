@@ -69,8 +69,17 @@
       background: rgba(139, 0, 255, 0.25);
       border-color: #00ffff;
     }
-    #drop-overlay .drop-icon { font-size: 3.5rem; line-height: 1; }
+    .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+    .ic {
+      width: 18px; height: 18px; flex: none;
+      fill: none; stroke: currentColor;
+      stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+    }
+    #drop-overlay .drop-icon { color: #8b00ff; opacity: 0.9; }
+    #drop-overlay .drop-icon .ic { width: 56px; height: 56px; stroke-width: 1.4; }
     #drop-overlay .drop-text { font-size: 1.1rem; color: #ccc; }
+    /* A flex-column child sizes to fit-content: long hint text overflowed a phone. */
+    #drop-overlay .drop-text, #drop-overlay .drop-hint { max-width: 92%; text-align: center; }
     #drop-overlay .drop-hint { font-size: 0.8rem; color: #666; }
     #file-input, #dir-input { display: none; }
 
@@ -99,6 +108,8 @@
       transition: background 0.15s, border-color 0.15s;
     }
     .demo-track span { font-size: 0.72rem; color: #9a9aa5; font-variant-numeric: tabular-nums; }
+    .demo-track .ic { align-self: center; width: 16px; height: 16px; }
+    #mic-label { font-size: 0.82rem; color: #fff; }
     .demo-track:hover { background: rgba(139, 0, 255, 0.35); border-color: #00ffff; }
     .demo-track:disabled { opacity: 0.5; cursor: default; }
 
@@ -192,9 +203,16 @@
       justify-content: center;
       transition: background 0.15s, border-color 0.15s;
     }
+    .ctrl-btn .ic { width: 22px; height: 22px; }
     .ctrl-btn:hover { background: rgba(139, 0, 255, 0.35); border-color: #00ffff; }
     .ctrl-btn:active { transform: scale(0.94); }
 
+    #btn-fs .i-collapse, #btn-fs.is-fs .i-expand { display: none; }
+    #btn-fs.is-fs .i-collapse { display: block; }
+    #btn-play .i-pause, #btn-play.playing .i-play { display: none; }
+    #btn-play.playing .i-pause { display: block; }
+    #btn-rec .i-stop, #btn-rec.recording .i-rec { display: none; }
+    #btn-rec.recording .i-stop { display: block; }
     #btn-rec { border-color: #ff2244; }
     #btn-rec.recording {
       background: rgba(255, 34, 68, 0.4);
@@ -250,9 +268,11 @@
     #btn-loop.active { border-color: #00ffcc; color: #00ffcc; }
 
     /* ---- icon buttons bar (bottom-right cluster) ---- */
+    /* Top-right, not bottom-right: four labelled pills no longer fit next to the
+       transport row (they overlapped by 27px at 1280 wide). */
     #icon-bar {
       position: absolute;
-      bottom: 14px;
+      top: 12px;
       right: 14px;
       display: flex;
       gap: 6px;
@@ -261,18 +281,25 @@
     .icon-btn {
       background: rgba(20,0,50,0.7);
       border: 1px solid #444;
-      border-radius: 50%;
-      width: 34px;
-      height: 34px;
-      font-size: 0.95rem;
+      border-radius: 999px;
+      height: 32px;
+      padding: 0 12px 0 10px;
+      gap: 7px;
       cursor: pointer;
-      display: flex;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
-      color: #aaa;
+      color: #b9b9c6;
+      font-size: 0.66rem;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      white-space: nowrap;
       transition: border-color 0.15s, color 0.15s, background 0.15s;
     }
+    .icon-btn .ic { width: 16px; height: 16px; }
     .icon-btn:hover { border-color: #8b00ff; color: #fff; }
+    .icon-btn[disabled] { opacity: 0.5; cursor: default; border-color: #8b00ff; color: #c080ff; }
+    .icon-btn[disabled]:hover { border-color: #8b00ff; color: #c080ff; }
 
     /* ---- home link: мини-«колесо жизни» (back to portfolio) ---- */
     #home-link {
@@ -318,7 +345,8 @@
       position: absolute;
       top: 0; right: 0; bottom: 0;
       width: 360px;
-      background: rgba(5, 0, 15, 0.96);
+      /* fully opaque: at 0.96 the top-right icon labels showed through the header */
+      background: #05000f;
       border-left: 1px solid #330066;
       z-index: 90;
       display: flex;
@@ -355,6 +383,9 @@
       padding: 2px 4px;
     }
     #ym-header button:hover { color: #fff; }
+    #ym-header button { display: inline-flex; align-items: center; gap: 5px; }
+    #ym-header button .ic { width: 15px; height: 15px; }
+    #ym-header button[disabled] { cursor: default; }
     #ym-blocked {
       display: none;
       padding: 16px;
@@ -364,6 +395,15 @@
       line-height: 1.6;
     }
     #btn-ym.active { border-color: #ff2270; color: #ff2270; }
+    #ym-note {
+      display: none;
+      padding: 10px 14px;
+      font-size: 0.72rem;
+      color: #c080ff;
+      border-bottom: 1px solid rgba(139, 0, 255, 0.25);
+      line-height: 1.5;
+    }
+    #ym-note.visible { display: block; }
 
     /* ---- fullscreen auto-hide ---- */
     #controls, #bpm-badge, #track-label, #icon-bar, #mode-bar, #tool-bar, #home-link {
@@ -442,7 +482,9 @@
         gap: 4px;
         z-index: 14;
       }
-      .icon-btn { width: 34px; height: 34px; font-size: 0.9rem; }
+      .icon-btn { width: 34px; height: 34px; padding: 0; border-radius: 50%; }
+      .icon-btn .lbl { display: none; }
+      .icon-btn .ic { width: 17px; height: 17px; }
 
       #home-link { display: none; }
       #track-label {
@@ -465,6 +507,76 @@
   </style>
 </head>
 <body>
+  <!-- Inline SVG sprite: emoji render differently on every OS and several read as noise
+       (purple circle, two nearly identical folders). One stroke set, currentColor. -->
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-notes" viewBox="0 0 24 24">
+      <path d="M9 18V5l10-2v13"/>
+      <circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>
+      <path d="M9 8l10-2"/>
+    </symbol>
+    <symbol id="i-music" viewBox="0 0 24 24">
+      <rect x="3.5" y="3.5" width="17" height="17" rx="4"/>
+      <path d="M14.5 8v8"/><circle cx="12" cy="16" r="1.8"/><circle cx="10" cy="8.5" r="1.6"/>
+    </symbol>
+    <symbol id="i-file-audio" viewBox="0 0 24 24">
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+      <path d="M14 3v5h5"/><path d="M9 16v-3"/><path d="M12 17v-5"/><path d="M15 16v-3"/>
+    </symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24">
+      <path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>
+      <path d="M9 13.5h6"/>
+    </symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24">
+      <path d="M4 9V4h5"/><path d="M20 9V4h-5"/>
+      <path d="M4 15v5h5"/><path d="M20 15v5h-5"/>
+    </symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24">
+      <path d="M19 5v14L8 12z" fill="currentColor" stroke="none"/><path d="M5 5v14"/>
+    </symbol>
+    <symbol id="i-next" viewBox="0 0 24 24">
+      <path d="M5 5v14l11-7z" fill="currentColor" stroke="none"/><path d="M19 5v14"/>
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24">
+      <path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24">
+      <path d="M8 4.5v15M16 4.5v15" stroke-width="3"/>
+    </symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24">
+      <path d="M4.5 10V9a3 3 0 0 1 3-3H18"/>
+      <path d="M15.5 3.5 18.5 6l-3 2.5"/>
+      <path d="M19.5 14v1a3 3 0 0 1-3 3H6"/>
+      <path d="M8.5 20.5 5.5 18l3-2.5"/>
+    </symbol>
+    <symbol id="i-rec" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="6" fill="#ff2244" stroke="none"/>
+    </symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24">
+      <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24">
+      <rect x="9" y="3" width="6" height="11" rx="3"/>
+      <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3"/><path d="M9 21h6"/>
+    </symbol>
+    <symbol id="i-capture" viewBox="0 0 24 24">
+      <rect x="3" y="4.5" width="18" height="12" rx="2"/>
+      <path d="M8 20h8"/><path d="M12 16.5V20"/>
+      <path d="M8.5 11.5v-1.5"/><path d="M12 12.5v-3.5"/><path d="M15.5 11.5v-1.5"/>
+    </symbol>
+    <symbol id="i-collapse" viewBox="0 0 24 24">
+      <path d="M9 4v5H4"/><path d="M15 4v5h5"/>
+      <path d="M9 20v-5H4"/><path d="M15 20v-5h5"/>
+    </symbol>
+    <symbol id="i-close" viewBox="0 0 24 24">
+      <path d="M6 6l12 12M18 6L6 18"/>
+    </symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24">
+      <path d="M3.5 8.5h3l1.5-2h8l1.5 2h3v10h-17z"/>
+      <circle cx="12" cy="13" r="3.2"/>
+    </symbol>
+  </svg>
+
   <div id="canvas-wrap">
     <canvas id="canvas" width="960" height="540"></canvas>
 
@@ -487,7 +599,7 @@
 
     <!-- drag-drop overlay -->
     <div id="drop-overlay" role="button" aria-label="Выберите аудиофайлы">
-      <div class="drop-icon">🎵</div>
+      <div class="drop-icon"><svg class="ic"><use href="#i-notes"/></svg></div>
       <div class="drop-text">Перетащите сюда аудиофайлы или папку</div>
       <div class="drop-hint">mp3 · flac · wav · ogg — можно выбрать несколько файлов или папок</div>
 
@@ -495,6 +607,9 @@
         <span class="demo-tracks-label">или послушать демо:</span>
         <button class="demo-track" data-demo="obedience">Obedience<span>4:00</span></button>
         <button class="demo-track" data-demo="buy-something">Buy something<span>1:38</span></button>
+        <button class="demo-track" id="btn-mic">
+          <svg class="ic"><use href="#i-mic"/></svg><span id="mic-label">Микрофон</span><span>без файла</span>
+        </button>
       </div>
     </div>
     <!-- File inputs live OUTSIDE the overlay: as children, input.click() would bubble
@@ -515,8 +630,8 @@
       <button class="mode-btn"        data-mode="cymatics">Cymatics</button>
       <button class="mode-btn"        data-mode="nova">Nova</button>
       <button class="mode-btn"        data-mode="flow">Вихрь</button>
-      <button class="mode-btn"        data-mode="sectors">Секторы</button>
       <button class="mode-btn"        data-mode="ifs">Фрактал</button>
+      <button class="mode-btn"        data-mode="cosmos">Космос</button>
       <button class="mode-btn active" data-mode="auto">Auto</button>
     </div>
 
@@ -526,21 +641,22 @@
 
     <!-- playback + record controls (hidden until audio source loaded) -->
     <div id="controls">
-      <button class="ctrl-btn" id="btn-prev" title="Предыдущий трек" style="display:none">⏮</button>
-      <button class="ctrl-btn" id="btn-play" title="Воспроизведение / пауза">▶</button>
-      <button class="ctrl-btn" id="btn-next" title="Следующий трек" style="display:none">⏭</button>
+      <button class="ctrl-btn" id="btn-prev" title="Предыдущий трек" aria-label="Предыдущий трек" style="display:none"><svg class="ic"><use href="#i-prev"/></svg></button>
+      <button class="ctrl-btn" id="btn-play" title="Воспроизведение / пауза" aria-label="Воспроизведение / пауза"><svg class="ic i-play"><use href="#i-play"/></svg><svg class="ic i-pause"><use href="#i-pause"/></svg></button>
+      <button class="ctrl-btn" id="btn-next" title="Следующий трек" aria-label="Следующий трек" style="display:none"><svg class="ic"><use href="#i-next"/></svg></button>
       <div id="progress" title="Перемотка"><div id="progress-fill"></div></div>
       <span id="time-label">0:00 / 0:00</span>
-      <button class="ctrl-btn" id="btn-loop" title="Повтор трека">🔁</button>
-      <button class="ctrl-btn" id="btn-rec"  title="Запись">⏺</button>
+      <button class="ctrl-btn" id="btn-loop" title="Повтор трека" aria-label="Повтор трека"><svg class="ic"><use href="#i-repeat"/></svg></button>
+      <button class="ctrl-btn" id="btn-rec"  title="Запись" aria-label="Запись"><svg class="ic i-rec"><use href="#i-rec"/></svg><svg class="ic i-stop"><use href="#i-stop"/></svg></button>
     </div>
 
     <!-- bottom-right icon bar: always visible -->
     <div id="icon-bar">
-      <button class="icon-btn" id="btn-ym"      title="Яндекс Музыка">🟣</button>
-      <button class="icon-btn" id="btn-load"    title="Загрузить аудиофайлы">📁</button>
-      <button class="icon-btn" id="btn-load-dir" title="Загрузить папку с музыкой">📂</button>
-      <button class="icon-btn" id="btn-fs"      title="Во весь экран (F)">⛶</button>
+      <button class="icon-btn" id="btn-ym"       title="Захватить музыку из вкладки" aria-label="Захватить музыку из вкладки"><svg class="ic"><use href="#i-music"/></svg><span class="lbl">Захват</span></button>
+      <button class="icon-btn" id="btn-mic-bar"  title="Слушать микрофон" aria-label="Слушать микрофон"><svg class="ic"><use href="#i-mic"/></svg><span class="lbl">Микрофон</span></button>
+      <button class="icon-btn" id="btn-load"     title="Загрузить аудиофайлы" aria-label="Загрузить аудиофайлы"><svg class="ic"><use href="#i-file-audio"/></svg><span class="lbl">Файлы</span></button>
+      <button class="icon-btn" id="btn-load-dir" title="Загрузить папку с музыкой" aria-label="Загрузить папку с музыкой"><svg class="ic"><use href="#i-folder"/></svg><span class="lbl">Папка</span></button>
+      <button class="icon-btn" id="btn-fs"       title="Во весь экран (F)" aria-label="Во весь экран"><svg class="ic i-expand"><use href="#i-expand"/></svg><svg class="ic i-collapse"><use href="#i-collapse"/></svg><span class="lbl">Экран</span></button>
     </div>
 
     <!-- Yandex Music iframe panel -->
@@ -548,14 +664,16 @@
       <div id="ym-header">
         <span>Яндекс Музыка</span>
         <div style="display:flex;gap:6px;align-items:center;">
-          <button id="btn-ym-capture" title="Захватить аудио вкладки">🎙 Захват</button>
-          <button id="btn-ym-close">✕</button>
+          <button id="btn-ym-capture" title="Захватить аудио вкладки"><svg class="ic"><use href="#i-capture"/></svg><span id="ym-capt-label">Захват</span></button>
+          <button id="btn-ym-close" title="Закрыть" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
         </div>
       </div>
+      <div id="ym-note">Захват вкладки работает только в Chrome и Edge. В Safari выберите
+        файл или включите микрофон кнопкой «Микрофон».</div>
       <div id="ym-blocked">
         Яндекс Музыка не разрешает встраивание через iframe.<br><br>
         Откройте <a href="https://music.yandex.ru" target="_blank" style="color:#8b00ff">music.yandex.ru</a>
-        в отдельной вкладке браузера, запустите трек, вернитесь и нажмите 🎙 Захват — выберите вкладку с музыкой.
+        в отдельной вкладке браузера, запустите трек, вернитесь и нажмите «Захват» — выберите вкладку с музыкой.
       </div>
       <iframe id="ym-frame" src="about:blank" allow="autoplay; encrypted-media" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
     </div>
@@ -576,7 +694,8 @@
   <script src="engine.js"></script>
   <script type="module">
     import {
-      initAudio, loadFile as audioLoadFile, connectStream,
+      initAudio, loadFile as audioLoadFile, connectStream, connectMic, unlockAudio, isSafari,
+      getInputKind, getMicTrackState,
       play, pause, resume, isPlaying, isEnded, getAudioFrame,
       setLoop, isLoop, setOnTrackEnded,
       getCurrentTime, getDuration, seekTo,
@@ -584,10 +703,10 @@
     import { formatTime } from './format_time.js';
     import { initRenderer, startLoop, addFrameTick } from './renderer.js';
     import { initParticlePipeline, setParticleParams, setContourSource, setContourGain,
-             setCameraSource, setCameraShape, setCameraMotionGain, setNovaParams, getNovaParams } from './particles.js';
+             setCameraSource, setCameraShape, setCameraMotionGain, setNovaParams, getNovaParams, cameraShapeGain } from './particles.js';
     import { initFeedbackPipeline, setFeedbackParams } from './feedback.js';
-    import { initRenderPipeline, setRenderParams, PALETTES, setCameraView, setCamStrength, setHydra, setCamDebug, setTrailView, setKaleido, setIfsMode, setTouchPoint } from './render.js';
-    import { initCamera, startCamera, stopCamera, cameraActive, uploadCamera, cameraView, cameraTouch, cameraMotion, cameraMotionNorm, cameraApproachNorm } from './camera.js';
+    import { initRenderPipeline, setRenderParams, PALETTES, setCameraView, setCamStrength, setHydra, setCamDebug, setTrailView, setKaleido, setIfsMode, setCosmosMode, setTouchPoint, cameraIntegrators } from './render.js';
+    import { initCamera, startCamera, stopCamera, cameraActive, uploadCamera, cameraView, cameraDrive } from './camera.js';
     import { initContours, setContourParams, setContourCamera } from './contours.js';
     import { initRecord, startRecording, stopRecording,
              getRecordError, getRecordedFrameCount } from './record.js';
@@ -636,18 +755,19 @@
         hueScale: 0.10, chladniMode: 0, novaMode: 0, flowMode: 0,
         paletteIdx: 2, exposure: 2.0, gamma: 0.85, hydra: 1, kalMode: 0,
       },
-      sectors: {
-        // Kaleidoscope without frames (variant 1): one clean six-fold sector.
-        noiseScale: 2.0, noiseSpeed: 0.0, decay: 0.92, lifetime: 1,
-        hueScale: 0.10, chladniMode: 0, novaMode: 0, flowMode: 0,
-        paletteIdx: 2, exposure: 2.0, gamma: 0.85, hydra: 1, kalMode: 1,
-      },
       ifs: {
         // Inversion fractal (abs(p)/dot(p,p) eight times). The camera motion centroid
         // and the contour field displace the seed point; the constant breathes with bass.
         noiseScale: 2.0, noiseSpeed: 0.0, decay: 0.94, lifetime: 1,
         hueScale: 0.0, chladniMode: 0, novaMode: 0, flowMode: 0,
         paletteIdx: 0, exposure: 2.0, gamma: 0.90, ifs: 1,
+      },
+      cosmos: {
+        // Fractal mandala: four domain folds over an IQ cosine palette, radius-tinted.
+        // bass drives the travel speed, the high band shifts the hue, RMS is the volume.
+        noiseScale: 2.0, noiseSpeed: 0.0, decay: 0.94, lifetime: 1,
+        hueScale: 0.0, chladniMode: 0, novaMode: 0, flowMode: 0,
+        paletteIdx: 0, exposure: 2.0, gamma: 0.90, cosmos: 1,
       },
       flow: {
         // Hex-tunnel vortex: nested rotating straight edges streaming toward the
@@ -700,6 +820,7 @@
           if (m) {
             setHydra(m.hydra ?? 0);
             setIfsMode(m.ifs ?? 0);
+            setCosmosMode(m.cosmos ?? 0);
             setCamStrength(m.camOverlay ?? 0.0);
             _camShapeOn = m.camShape ? 1 : 0;
             setCameraMotionGain(m.camMotion ? 1 : 0);
@@ -738,10 +859,11 @@
       });
       setHydra(m.hydra ?? 0);
       setIfsMode(m.ifs ?? 0);
+      setCosmosMode(m.cosmos ?? 0);
       setCamStrength(m.camOverlay ?? 0.0);
       // Any mode that reads the camera should turn it on: the owner kept landing in
       // a "no reaction" state simply because the camera was still off.
-      const wantsCamera = (m.hydra ?? 0) > 0.5 || (m.camMotion ?? 0) > 0.5 || (m.ifs ?? 0) > 0.5;
+      const wantsCamera = (m.hydra ?? 0) > 0.5 || (m.camMotion ?? 0) > 0.5 || (m.ifs ?? 0) > 0.5 || (m.cosmos ?? 0) > 0.5;
       if (wantsCamera && !cameraActive()) {
         startCamera().then(ok => {
           if (!ok) return;
@@ -780,7 +902,6 @@
         cymatics: (_autoSmHigh / total) * 1.3 + (_autoSmEnergy < 0.05 ? 0.60 : 0.0), // treble/quiet → chladni
         fluid:    (_autoSmMid  / total) * 1.1 + 0.25,                                // balanced → aurora
         hydra:    (_autoSmHigh / total) * 0.9 + 0.15,                                // bright → kaleidoscope
-        sectors:  (_autoSmMid  / total) * 0.8 + 0.20,                                // mid → sectors
       };
     }
 
@@ -789,7 +910,7 @@
     function _autoNextMode() {
       const s = _autoScoreModes();
       let best = 'fluid', bestScore = -1;
-      for (const name of ['fluid', 'cymatics', 'nova', 'flow', 'hydra', 'sectors']) {
+      for (const name of ['fluid', 'cymatics', 'nova', 'flow', 'hydra']) {
         if (name === _autoCurMode) continue;
         if (s[name] > bestScore) { bestScore = s[name]; best = name; }
       }
@@ -838,6 +959,7 @@
           hueScale: _m.hueScale, exposure: _m.exposure, gamma: _m.gamma, novaMode: _m.novaMode });
         setHydra(_m.hydra ?? 0);
         setIfsMode(_m.ifs ?? 0);
+        setCosmosMode(_m.cosmos ?? 0);
         setCamStrength(_m.camOverlay ?? 0.0);
         _camShapeOn = _m.camShape ? 1 : 0;
         setCameraMotionGain(_m.camMotion ? 1 : 0);
@@ -952,8 +1074,8 @@
         setContourCamera(cameraView());
         setCamStrength(0.0);
         addFrameTick((frame, time) => {
-            const tc = cameraTouch();
-            setTouchPoint((tc.x - 0.5) * 2.0, -(tc.y - 0.5) * 2.0, tc.press);
+            const d = cameraDrive();
+            setTouchPoint(d.x, d.y, d.press);
         });
 
         const camBtn = document.getElementById('cam-btn');
@@ -977,17 +1099,30 @@
             const b = frame?.bass ?? 0;
             const h = frame?.high ?? 0;
             setContourParams({ bass: b, high: h, decay: 0.86, spin: (time ?? 0) * 0.02, twist: 0.55 });
-            const _tc = cameraTouch();
+            const d = cameraDrive();
+            window.__audioDiag = {
+                energy: +(frame?.energy ?? 0).toFixed(4),
+                bass: +(frame?.bass ?? 0).toFixed(4),
+                high: +(frame?.high ?? 0).toFixed(4),
+                playing: isPlaying(),
+                input: getInputKind(),
+                mic: getMicTrackState(),
+            };
             window.__camDiag = {
-                motionRaw: +cameraMotion().toFixed(3),
-                motion: +cameraMotionNorm().toFixed(2),
-                approach: +cameraApproachNorm().toFixed(2),
+                move: +d.move.toFixed(2),
+                lean: +d.lean.toFixed(2),
+                press: +d.press.toFixed(2),
+                x: +d.x.toFixed(2),
+                y: +d.y.toFixed(2),
+                live: d.live,
                 active: cameraActive(),
+                view: cameraIntegrators(),
+                shape: cameraShapeGain(),
             };
             setCameraShape({
-                gain: cameraActive() ? 1.0 : 0.0,
-                x: _tc.x,
-                y: _tc.y,
+                gain: d.live ? 1.0 : 0.0,
+                x: 0.5 + d.x * 0.5,
+                y: 0.5 - d.y * 0.5,
             });
         });
         // The variant follows the selected mode; 'k' flips between the two looks.
@@ -999,11 +1134,6 @@
             // Short crossfade after a switch, then the pinned variant stays.
             const fade = Math.min(1, _kalClock / 1.6);
             setKaleido(_kalModeIdx, _kalPrevIdx, fade, t);
-        });
-        document.addEventListener('keydown', e => {
-            if (e.key === 'k' || e.key === 'K') {
-                setMode(_kalModeIdx === 0 ? 'sectors' : 'hydra');
-            }
         });
         addFrameTick(contoursTick);
         addFrameTick(particleTick);
@@ -1136,7 +1266,7 @@
         const n = _playlist.length;
         if (n === 0) return;
         if (index < 0)  index = wrap ? n - 1 : 0;
-        if (index >= n) { if (!wrap) { btnPlay.textContent = '▶'; return; } index = 0; }
+        if (index >= n) { if (!wrap) { _setPlayingUI(false); return; } index = 0; }
         _playIndex = index;
         _updatePlaylistUI();
         _playCurrent();
@@ -1155,6 +1285,7 @@
       dropOverlay.addEventListener('dragleave', () => dropOverlay.classList.remove('drag-over'));
       dropOverlay.addEventListener('drop', async e => {
         e.preventDefault();
+        unlockAudio();
         dropOverlay.classList.remove('drag-over');
         const dt = e.dataTransfer;
         // webkitGetAsEntry must be read synchronously (the item list is cleared after the event).
@@ -1178,6 +1309,9 @@
       async function _startDemo(id, btn) {
         const demo = DEMO_TRACKS[id];
         if (!demo) return;
+        // Safari stays silent unless the context is created inside the click itself:
+        // the fetch below drops the gesture, and the context would never start.
+        unlockAudio();
         if (!engineReady) { alert('Движок не готов — не удалось загрузить WASM.'); return; }
         btn.disabled = true;
         try {
@@ -1195,21 +1329,61 @@
       document.querySelectorAll('.demo-track').forEach(btn => {
         btn.addEventListener('click', e => {
           e.stopPropagation();
-          _startDemo(btn.dataset.demo, btn);
+          if (btn.dataset.demo) _startDemo(btn.dataset.demo, btn);
         });
       });
 
+      // Microphone: room sound drives the visuals, no track and no playback.
+      // Two entry points share one path: the overlay button and the top-right bar.
+      const btnMic = document.getElementById('btn-mic');
+      const btnMicBar = document.getElementById('btn-mic-bar');
+
+      async function _startMic() {
+        if (!engineReady) { alert('Движок не готов — не удалось загрузить WASM.'); return; }
+        unlockAudio();
+        const label = document.getElementById('mic-label');
+        if (btnMic) btnMic.disabled = true;
+        if (btnMicBar) btnMicBar.disabled = true;
+        if (label) label.textContent = 'Запрос доступа…';
+        try {
+          await connectMic();
+          _playlist = [];
+          _playIndex = 0;
+          _updatePlaylistUI();
+          _trackName = 'microphone';
+          _showControls('Микрофон');
+          btnPrev.style.display = 'none';
+          btnNext.style.display = 'none';
+          btnLoop.style.display = 'none';
+          _setPlayingUI(true);
+          progressBar.style.display = 'none';
+          timeLabel.style.display = 'none';    // no duration for a live input
+          if (label) label.textContent = 'Микрофон';
+          console.log('[mic] live input');
+        } catch (err) {
+          if (btnMic) btnMic.disabled = false;
+          if (btnMicBar) btnMicBar.disabled = false;
+          if (label) label.textContent = 'Микрофон';
+          alert('Не удалось включить микрофон:\n' + (err.message || err));
+        }
+      }
+
+      btnMic?.addEventListener('click', e => { e.stopPropagation(); _startMic(); });
+      btnMicBar?.addEventListener('click', e => { e.stopPropagation(); _startMic(); });
+
       dropOverlay.addEventListener('click', () => fileInput.click());
       fileInput.addEventListener('change', () => {
+        unlockAudio();
         if (fileInput.files.length) _loadPlaylist(fileInput.files);
         fileInput.value = '';   // allow re-selecting the same files
       });
       dirInput.addEventListener('change', () => {
+        unlockAudio();
         if (dirInput.files.length) _loadPlaylist(dirInput.files);
         dirInput.value = '';
       });
-      btnLoad.addEventListener('click', () => fileInput.click());
-      btnLoadDir.addEventListener('click', () => dirInput.click());
+      btnLoad.addEventListener('click', () => { unlockAudio(); fileInput.click(); });
+      btnLoadDir.addEventListener('click', () => { unlockAudio(); dirInput.click(); });
       btnPrev.addEventListener('click', () => _playAt(_playIndex - 1, { wrap: true }));
       btnNext.addEventListener('click', () => _playAt(_playIndex + 1, { wrap: true }));
 
@@ -1217,7 +1391,7 @@
       // a single track / loop-on case keeps the previous behaviour). Loop button still
       // repeats the current track via audio.js (its onended replays before this fires).
       setOnTrackEnded(() => {
-        btnPlay.textContent = '▶';
+        _setPlayingUI(false);
         if (_playlist.length > 1) _playAt(_playIndex + 1, { wrap: true });
       });
 
@@ -1225,6 +1399,11 @@
 
       function _showControls(label) {
         dropOverlay.style.display = 'none';
+        progressBar.style.display = '';   // mic mode hides it; a loaded file brings it back
+        timeLabel.style.display = '';
+        const micBar = document.getElementById('btn-mic-bar');
+        if (micBar && label !== 'Микрофон') micBar.disabled = false;
+        btnLoop.style.display = '';
         controls.classList.add('visible');
         modeBar.classList.add('visible');
         document.getElementById('tool-bar')?.classList.add('visible');
@@ -1247,7 +1426,7 @@
           btnLoop.style.display = '';  // local file → looping is meaningful again
           console.log('[audio] loaded:', name, duration.toFixed(1), 's');
           play();
-          btnPlay.textContent = '⏸';
+          _setPlayingUI(true);
         } catch (e) {
           console.error('[audio] load failed:', e);
           alert('Не удалось загрузить аудио: ' + e.message);
@@ -1255,16 +1434,19 @@
       }
 
       /* ---- play/pause button ---- */
+      // The icon is a CSS state, not a glyph swap: textContent would wipe the SVG.
+      function _setPlayingUI(on) { btnPlay.classList.toggle('playing', on); }
+
       btnPlay.addEventListener('click', () => {
         if (isPlaying()) {
           pause();
-          btnPlay.textContent = '▶';
+          _setPlayingUI(false);
         } else if (isEnded()) {
           play(0);
-          btnPlay.textContent = '⏸';
+          _setPlayingUI(true);
         } else {
           resume();
-          btnPlay.textContent = '⏸';
+          _setPlayingUI(true);
         }
       });
 
@@ -1352,19 +1534,32 @@
       );
       btnYmClose.addEventListener('click', _closeYmPanel);
 
+      // Safari's getDisplayMedia cannot carry tab audio, so the control is disabled there.
+      if (isSafari()) {
+        document.getElementById('ym-note')?.classList.add('visible');
+        if (btnYmCapt) {
+          btnYmCapt.disabled = true;
+          document.getElementById('ym-capt-label').textContent = 'Только Chrome';
+          btnYmCapt.style.opacity = '0.5';
+          btnYmCapt.style.cursor = 'default';
+          btnYmCapt.title = 'Захват аудио вкладки недоступен в Safari';
+        }
+      }
+
       btnYmCapt.addEventListener('click', async () => {
         if (!engineReady) { alert('Движок не готов — не удалось загрузить WASM.'); return; }
+        unlockAudio();
         try {
           // No preferCurrentTab — user picks any tab (Yandex Music, Spotify, etc.)
           const { name } = await connectStream();
-          _showControls('🎙 ' + name);
+          _showControls('Захват: ' + name);
           // Loop applies only to a locally-loaded buffer; a YM tab-capture stream
           // can't be looped from here, so hide the control while capturing.
           setLoop(false);
           btnLoop.classList.remove('active');
           btnLoop.style.display = 'none';
-          btnPlay.textContent = '⏸';
-          btnYmCapt.textContent = '🎙 Идёт захват';
+          _setPlayingUI(true);
+          document.getElementById('ym-capt-label').textContent = 'Идёт захват';
           btnYmCapt.style.color = '#ff2270';
           // Capture is live: the panel has done its job, close it without a click.
           _closeYmPanel();
@@ -1400,7 +1595,7 @@
       document.addEventListener('fullscreenchange', () => {
         const isFull = !!document.fullscreenElement;
         btnFs.title       = isFull ? 'Выйти из полноэкранного режима (Esc)' : 'Во весь экран (F)';
-        btnFs.textContent = isFull ? '⊠' : '⛶';
+        btnFs.classList.toggle('is-fs', isFull);
         if (!isFull) {
           clearTimeout(_fsHideTimer); _fsHideTimer = null;
           canvasWrap.classList.remove('fs-hidden');

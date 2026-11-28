@@ -15,6 +15,7 @@ features into visuals. Deploys from `web/` to `alterfo.github.io/ar/`.
 - `engine/Makefile` — `make -C engine` rebuilds `web/engine.wasm` + `web/engine.js`
   (gitignored build artifacts) via `emcc`; `EXPORTED_FUNCTIONS` fixes the WASM surface.
 - `web/audio.js` — JS↔WASM bridge; reads the `AudioFrame` floats from the WASM heap.
+  Inputs: file buffer, tab capture (`connectStream`), microphone (`connectMic`).
 - `web/timbre_color.js` — timbre→colour mapping module (see below).
 - `web/nova_project.js` — pure-math mirror of the Nova sphere projection/shading.
 - `web/particles.js` — compute/draw pipelines, UBOs, per-frame `tick()` dispatch.
@@ -84,8 +85,8 @@ draw-shader `BLEND` (≈0.7) and EMA `τ` control how strongly/quickly colour tr
 
 `particles.js` `tick()` runs a per-pipeline `createTimbreSmoother({ tau: 0.25 })`
 (dt clamped to [1/240, 0.1] s so idle-throttle gaps don't snap colour) and writes
-`hue/sat/weight` into `DrawUniforms`. `DrawUniforms` is **12 floats / 48 bytes**
-(`DRAW_UBO_BYTES = 48`); `_drawArr[6..8]` = timbre hue/sat/weight, matching the WGSL
+`hue/sat/weight` into `DrawUniforms`. `DrawUniforms` is **18 floats / 72 bytes**
+(`DRAW_UBO_BYTES = 72`); `_drawArr[6..8]` = timbre hue/sat/weight, matching the WGSL
 struct fields `timbre_hue/timbre_sat/timbre_weight`. In `particles_draw.wgsl` the base
 hue/sat blend toward timbre: `hue = mix(base_hue, timbre_hue, weight·BLEND)` (same for
 sat), applied to all modes; lightness (`val`) is left untouched.
@@ -128,12 +129,15 @@ depth d = cos(φ)                  // +1 front … −1 back
 
 ## DrawUniforms layout (`particles_draw.wgsl`)
 
-12 floats / 48 bytes: `energy, beat_pulse, mid, high, kaleidoscope, nova_mode,
-timbre_hue, timbre_sat, timbre_weight, _p3, _p4, _p5`. JS writer = `_drawArr` in
-`particles.js`. Change the WGSL struct, `DRAW_UBO_BYTES`, and `_drawArr` writes together.
+18 floats / 72 bytes: `energy, beat_pulse, mid, high, kaleidoscope, nova_mode,
+timbre_hue, timbre_sat, timbre_weight, nova_bright, flow_mode, _p5, cam_cos, cam_sin,
+cam_swell, cam_dx, cam_dy, cam_gain`. JS writer = `_drawArr` in `particles.js`.
+Change the WGSL struct, `DRAW_UBO_BYTES`, and `_drawArr` writes together.
 
 ## Development & testing
 
+- **Every scratch check is Node**: `node -e`, a `.mjs` file, or `node --test`. No `python3`
+  anywhere, not even a `-V` probe — it happened twice in one session and always cost a step.
 - **Build WASM**: `make -C engine` (needs `emcc`); must exit 0.
 - **C unit tests**: `cc -O2 -lm engine/engine.c engine/test_fft.c -o /tmp/test_fft &&
   /tmp/test_fft`. New DSP descriptors are pure functions of the magnitude spectrum →
@@ -142,9 +146,25 @@ timbre_hue, timbre_sat, timbre_weight, _p3, _p4, _p5`. JS writer = `_drawArr` in
   `node --test web/timbre_color.test.mjs`, `node --test web/nova_project.test.mjs`,
   and `node --test web/format_time.test.mjs`.
   `.js` modules load as ESM via Node syntax detection.
-- **WGSL / visual**: no test harness (vanilla JS + WASM, no naga/tint in env, WebGPU
-  not runnable in CI). Verified by proxy (build clean, syntax/UBO-layout consistency,
-  JS mirror tests) + manual visual check in Chrome 113+.
+- **WGSL / visual**: no CI harness, but a real local one exists — see the next bullet.
+- **Headless WebGPU check (used 2026-11-28)**: serve `web/` over HTTP, launch
+  `Google Chrome --headless=new --no-sandbox --disable-crash-reporter --disable-breakpad
+  --mute-audio --user-data-dir=/tmp/<prof> --enable-unsafe-webgpu --remote-debugging-port=N`,
+  drive it from a Node script over the built-in `WebSocket` (no `ws` package). Read
+  `window.__rendererError`, call `setMode('<name>')`, hide `#drop-overlay`, then
+  `Page.captureScreenshot`. `?mode=<name>` preselects a look after init. Without
+  `--disable-crash-reporter` Chrome dies writing crashpad dumps outside the sandbox.
+  Every mode must be swept this way — a shader error is silent on screen.
+  **`--mute-audio` is mandatory and test media must be silent**: a generated 440 Hz WAV
+  played through headless Chrome reached the owner's speakers (2026-11-28). Never click a
+  play button on a page with real sound. Prove the audio path with `window.__audioDiag`
+  numbers, not by listening.
+- **A screenshot diff is not evidence of a reaction**: every mode animates on `u.time`, so
+  two frames differ by 70–80 % even with the camera off (cosmos baseline 70.8 % vs 79.9 %
+  with the drive on). Measure a time-invariant quantity instead: accumulated
+  `spin`/`zoom` from `cameraIntegrators()`, or the luminance centroid's *direction*
+  (`x` 0.506 → 0.588 for a hand on the right). The direction check is what caught the
+  inverted `uv.y` in `cosmos_color()`.
 - Maintain `AudioFrame` ABI back-compat by appending fields only. Keep per-particle GPU
   cost flat (~4 trig ops) and per-frame CPU colour cost O(anchors).
 - **Shader cache-busting**: `particles.js`, `render.js`, `feedback.js`, and `rd.js` each
@@ -153,17 +173,23 @@ timbre_hue, timbre_sat, timbre_weight, _p3, _p4, _p5`. JS writer = `_drawArr` in
   one causes production browsers to serve stale shaders and silently fall back to Fluid mode.
 - **RenderUniforms layout**: header floats `0..31` (`plume` 26, `ifs` 27, `touch_x/y/press`
   28..30, `silk` 31), palette `c0..c3` at float `32` because the vec4 needs a 16-byte boundary,
-  `UBO_BYTES` `192`. Adding a header field silently shifts the palette: `PALETTE_AT` in
+  `UBO_BYTES` `208`. Adding a header field silently shifts the palette: `PALETTE_AT` in
   `render.js` must equal the struct offset, and `render_ubo.test.mjs` asserts exactly that.
   A size-only check passes while the palette writes land inside the header.
-- **Camera reaction must be positional, not only through velocity**: nova and the hex
-  tunnel compute `p.pos` from a formula and ignore `p.vel`, so a velocity force is invisible
-  there. `cam_shape(p)` runs right before every `particles[i] = p` store and nudges the
-  position along the contour tangent plus a pull toward the motion centroid; `cam_gain` is
-  1.0 while the camera is live and 0 otherwise.
+  The header is **full** (floats 0..31, `silk` is the last slot): a new per-frame flag goes
+  **after `c3`**, and `UBO_BYTES` grows to the next multiple of 16 (e.g. 208 for two extra
+  floats). Never insert a header field and shift the palette.
+- **Camera shaping lives in the DRAW pass, never in compute**: the vortex mode integrates
+  `p.pos`, so a per-frame rotation or offset wrote itself back into the simulation and
+  compounded (0.15 rad per frame ≈ 9 rad/s, then the `fit` clamp piled everything at the
+  centre). `cam_shift()` in `particles_update.wgsl` is deleted; `particles_draw.wgsl`
+  applies cos/sin/swell/dx/dy to `px,py` after the kaleidoscope fold. The values are
+  precomputed in `particles.js` (`_drawArr[12..17]`, `DRAW_UBO_BYTES` 72) and gate on
+  `cam_gain`. Draw-time shaping is idempotent, so every mode — integrated or formula-based —
+  can carry it without feedback.
 - **Every camera-reactive mode starts the camera itself**: `setMode` computes
-  `wantsCamera = hydra || camMotion || ifs` and calls `startCamera()` when it is off. Without this
-  the owner repeatedly reported "no reaction" while the webcam was simply not running.
+  `wantsCamera = hydra || camMotion || ifs || cosmos` and calls `startCamera()` when it is off.
+  Without this the owner repeatedly reported "no reaction" while the webcam was simply not running.
 - **Fractal answers approach only**: zoom (`1 - 0.55*appr`), constant (`+0.60*appr`) and colour.
   No pan — the owner explicitly rejected it.
 - **Named UBO offsets**: `U` in `render.js` maps each tail field to its float index, and
@@ -176,10 +202,18 @@ timbre_hue, timbre_sat, timbre_weight, _p3, _p4, _p5`. JS writer = `_drawArr` in
   Two casts bite every port: `float(x)` is `f32(x)` in WGSL, and `textureDimensions()`,
   `textureLoad()` and `@builtin(vertex_index)` are unsigned — cast them before passing
   to a helper that takes `i32`/`f32`.
+  **WGSL reserved words fail at compile time**: `let move = …` is rejected with
+  "'move' is a reserved keyword" and takes the whole render module down. Prefix locals
+  (`camMove`, `camLean`, `camPress`) instead of hunting for a synonym.
 - **Never patch this file through `node -e '...'`**: the outer single quotes strip every
   quote inside the inserted code, so `addEventListener('keydown', …)` silently becomes
   `addEventListener(keydown, …)` — valid syntax, ReferenceError at runtime, black screen.
   Write the patch to a `.mjs` file first (`cat > /tmp/x.mjs <<'PATCH'`) and run that.
+  **Assert every replacement**: `s.replace(a, b)` that misses returns the string unchanged
+  and the script still prints "patched". One Safari block was silently skipped that way.
+  The file also carries U+00A0 before some dashes — copy strings out of the file, never retype.
+  The same goes for any patch with backticks or a dollar-brace: through node -e "..." the shell
+  eats them and the script dies on a syntax error. Every edit script is a .mjs file, no exceptions.
 - **Particle-mode behaviour belongs to audio, not to time**: the Chladni anti-freeze kick is
   multiplied by `audioGate = clamp(energy*6, 0, 1)`, respawn is skipped while
   `energy <= 0.012`, and the flow tunnel fades `p.age` (its travel) at both ends so rings
@@ -194,28 +228,120 @@ timbre_hue, timbre_sat, timbre_weight, _p3, _p4, _p5`. JS writer = `_drawArr` in
   at `bottom: 14px`, `#controls` centred at `calc(50% + 52px)` so the camera button keeps
   its corner. Adding a mode button changes the row count on narrow windows — re-check the
   three bars do not overlap, or the transport circle swallows the leftmost clicks.
+- **Icons: one inline SVG sprite, state by CSS class**: emoji rendered differently on every
+  OS and read as noise (🟣 for Yandex Music, 📁/📂 indistinguishable). All glyphs are
+  `<symbol>`s in `<svg class="sprite">`, used as `<svg class="ic"><use href="#i-…"/></svg>`
+  with `fill:none; stroke:currentColor`. **Never write `textContent` on an icon button** — it
+  wipes the SVG; toggle `.playing` / `.recording` / `.is-fs` and let CSS pick the visible
+  symbol. The icon bar lives top-right with visible labels (`Захват / Микрофон / Файлы / Папка / Экран`),
+  labels hidden at ≤820px where it collapses to circles; at bottom-right four labelled pills
+  overlapped the transport by 27px at 1280. `#ym-panel` must stay fully opaque, or those
+  labels show through its header.
 - **Mobile layout**: the touch rules are the LAST block in `index.html`'s `<style>` on
   purpose — a media query adds no specificity, so placing it next to the base rules lets the
   base rules win. `@media (max-width: 820px), (pointer: coarse)` gives 44px transport
   buttons, a horizontally scrolling 34px mode row (`flex-wrap: nowrap; overflow-x: auto`),
   the camera button at top-left and the icon bar at top-right; portrait phones keep the 16:9
   frame. Verified with `Emulation.setDeviceMetricsOverride` at 390×844, 844×390 and 820×1180.
-- **Kaleidoscope is two pinned modes, not a timer**: `hydra` = variant 0 (ring frames),
-  `sectors` = variant 1 (one clean sector). `setMode` copies `m.kalMode` into
-  `_kalModeIdx`/`_kalPrevIdx` and restarts `_kalClock`; the frame tick only crossfades for
-  1.6 s, and `k` flips between the two modes. Do not reintroduce the 22-second auto cycle —
-  the owner asked to choose the look explicitly.
+- **Kaleidoscope is one pinned mode, not a timer**: `hydra` = variant 0 (ring frames).
+  `sectors` (variant 1) was removed on 2026-11-29 — the owner called it a duplicate of the
+  kaleidoscope, and the `k` toggle went with it. `setMode` still copies `m.kalMode` into
+  `_kalModeIdx`/`_kalPrevIdx` and restarts `_kalClock`; the crossfade code stays harmless at
+  0. The `kal_src()` variants 1–3 remain in `render.wgsl` but nothing selects them. Do not
+  reintroduce the 22-second auto cycle — the owner asked to choose the look explicitly.
 - **Demo tracks live in `/ar` only**: the drop overlay carries two buttons
   (`data-demo="obedience" | "buy-something"`) that fetch `/audio/demos/*.mp3`, wrap the blob in a
   `File` and hand it to `_loadPlaylist([file])`. The click must `stopPropagation()` — the overlay
   itself opens the file picker. The files sit in the site's `public/audio/demos/`, so the URL is
   absolute (`/audio/demos/…`) and works from `/ar/`. The owner rejected the same player on the home page.
+- **Microphone mode has no track**: `connectMic()` in `audio.js` opens `getUserMedia`
+  (echo cancellation and AGC off), routes it through the same `audio-capture-processor`
+  worklet, and never connects it to `destination` — that would feed the speakers back.
+  Two buttons call the same `_startMic()`: `#btn-mic` in the drop overlay (next to the
+  demo tracks) and `#btn-mic-bar` in the top-right icon bar. Both need
+  `stopPropagation()`; both are disabled while the mic is live and re-enabled by
+  `_showControls()` when a file starts (that load closes the mic). In mic mode the transport loses `#progress`, `#time-label`
+  and loop (no duration); `_showControls()` restores all three when a file loads.
+  `_stopSource()` stops the mic tracks, so switching to a file or a tab capture always
+  closes the microphone. A suspended `AudioContext` never runs the worklet and every frame
+  reads zero — `connectMic`/`connectStream` resume it first.
+  `getInputKind()` and `getMicTrackState()` feed `window.__audioDiag` for verification.
+  Headless check: add `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream
+  --autoplay-policy=no-user-gesture-required`; the fake device beeps, so `energy` rises
+  above zero within a second, and a demo click afterwards must report `mic: "none"`.
+  A CDP `element.click()` is **not** a user gesture: without the autoplay flag the context
+  stays suspended and every frame reads zero, which looks exactly like a broken mic.
+- **Safari audio rules**: Safari only starts audio for a context created or resumed inside
+  the real click handler, so `unlockAudio()` runs synchronously at the top of every gesture
+  path (`_startDemo`, mic, drop, file/dir inputs). `audio.js` treats a missing
+  `audioWorklet` as a named error, and the capture node is created with one muted output
+  (`_makeCaptureNode`) because Safari never pulls a zero-output node.
+  `getDisplayMedia` in Safari cannot carry tab audio — `#btn-ym-capture` is disabled there
+  and `#ym-note` explains why. Safari has no automated check in this repo: verify by hand.
 - Plan files live in `docs/plans/` (git-ignored, local only).
+
+## Camera drive: one signal for every mode (2026-11-28)
+
+Every consumer reads `cameraDrive()` from `camera.js` — no raw `cameraMotion()`, no second
+EMA in a mode, no per-mode multiplier of a different scale.
+
+```
+{ live, move 0..1, lean −1..1, x −1..1 (y up), press 0..1 }
+```
+
+- Auto-gain: `move`/`lean` are divided by a rolling peak, so a small gesture still fills the
+  range; `press` uses its own rolling peak.
+- Dead zone 0.06 removes the idle tremor; EMA τ 0.12 s keeps one gesture from snapping.
+- Computed once per animation frame (4 ms cache) because several ticks run per frame.
+- `createDriveSmoother()` is pure and covered by `camera.test.mjs`.
+- `window.__camTest = { move, lean, press, x, y, dt }` injects a synthetic drive — the only
+  way to verify camera reaction without a webcam.
+- `cameraIntegrators()` in `render.js` exposes the accumulated `spin`/`zoom`/`rot` for
+  `window.__camDiag`; without it the hydra response is unmeasurable.
+- **Every camera uniform needs a live writer**: `cam_gain` in `particles_update.wgsl` gated
+  `cam_shift()`, but `setCameraShape()` was an empty stub and nothing ever wrote the uniform.
+  The shader returned early for every particle mode — "no reaction anywhere" while cosmos
+  (which reads `cam_motion`/`cam_approach` directly) still worked. Grep the producer before
+  blaming the shader branch.
+- **Camera must not change animation speed**: `motionBoost = 1 + 2.4*move` accelerated the
+  field and the feedback pass turned that into smeared trails ("too fast, ugly"). Speed is
+  audio-driven only; camera only shapes the picture. Verify by comparing the frame-to-frame
+  diff with the drive at 0 and at 1 — 47.9 % vs 45.7 % means the pace is unchanged.
+- **Shaping amplitudes are small on purpose**: 0.06 rad rotation, ±12 % swell, 10 % shift at
+  full drive. Bigger values read as a broken transform, not as a reaction.
+- **`stopCamera()` must clear `_motionHist` and `_touch`**, not just `_motion`: history kept
+  the last frame's value and `cameraDrive()` stayed saturated at `move = 1` after the camera
+  was switched off, so every mode kept reacting to a frozen gesture.
+
+Consumers: `render.js` (`cam_motion`, `cam_flow`, `cam_approach`, spin/zoom integration),
+`particles.js` (draw-time shaping, tunnel radius, pupil drive, centroid), `ifs_color()` in
+`render.wgsl` (hand → seed shift, move → constant jitter, lean → zoom, press → bloom),
+`cosmos_color()` in `render.wgsl` (hand → palette shift, lean → 8 % zoom, move → phase,
+press → glow; `uv` is never translated or rotated — the folds are an axis-aligned `fract()`
+lattice, so either swap the whole picture for a different one). Before this, `render.js` used the raw signal and `particles.js` the
+auto-gained one — hydra and ifs reacted 5–10× weaker than the particle modes.
+
+## Cosmos fractal mandala (2026-11-28)
+
+Mode `cosmos` («Космос» in the toolbar) is a fullscreen procedural branch in `render.wgsl`,
+ported from a Shadertoy fragment: four `fract(uv*1.5)` domain folds, radius tinted with an
+IQ cosine palette (`cosmic_palette`), `pow(0.008/d, 1.9)` filaments, tonemapped.
+Registered like every other mode: `MODES.cosmos` in `index.html`, `setCosmosMode` in
+`render.js`, the `cosmos_mode` UBO float at offset 48, `energy` at 49. Excluded from the
+`auto` scheduler for the same reason as `ifs` — it is a chosen look, not a rotation member.
+Anchors use the smoothed band envelopes instead of the original's `getFreq` texture taps:
+`bass` → travel speed, `high` → palette phase, `energy` → the volume term.
+Two GLSL traps handled in the port: the divisor is clamped (`max(d, 0.0008)`) because the
+original divides by a value that reaches zero at every node, and the corner falloff is
+clamped at zero before `pow` because it goes negative outside `r = 2`.
 
 ## Parked modes (2026-11-29)
 
-The owner removed three modes from the UI: `lines` (hex tunnel), `plume` (touch plume) and
-`silk` (liquid chrome). Their modules live in `web/_unused/` and are not imported anywhere.
+The owner removed four looks from the UI: `lines` (hex tunnel), `plume` (touch plume),
+`silk` (liquid chrome) and `sectors` (kaleidoscope variant 1 — a duplicate, removed
+2026-11-29 with its button, its `MODES` entry, its auto-score row and the `k` toggle).
+The first three live in `web/_unused/` and are not imported anywhere; `sectors` was only a
+`MODES` preset, so nothing else to delete.
 `render.wgsl` still carries the `lines_mode` / `plume` / `silk` branches and bindings 6–7
 point at the 1×1 fallback, so the uniforms stay 0 and the branches never run — harmless,
 but do not wire them back without also restoring the matching pass.

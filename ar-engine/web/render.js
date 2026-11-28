@@ -6,22 +6,20 @@
 //          PALETTES — 4 × 4 colour stop arrays [[r,g,b], ...]
 
 import { WIDTH, HEIGHT, PREVIEW_WIDTH, PREVIEW_HEIGHT } from './renderer.js';
-import { cameraMotion, cameraApproach } from './camera.js';
+import { cameraDrive } from './camera.js';
 
-const _SHADER_VER = '20261130t';
+const _SHADER_VER = '20261129h';
 
-// UBO layout (96 bytes = 24 × f32/u32):
-//   [0] beat_pulse  [1] hue_shift  [2] blend_mode  [3] width
-//   [4] height      [5..7] padding
-//   [8..10] c0.rgb [11] c0.w  [12..14] c1.rgb [15] c1.w
-//   [16..18] c2.rgb [19] c2.w  [20..22] c3.rgb [23] c3.w
-const UBO_BYTES = 192;
+// UBO layout (208 bytes): header floats 0..31 (full), palette c0..c3 at float 32,
+// cosmos_mode [48] and energy [49] appended after the palette.
+const UBO_BYTES = 208;
 
 // Named float offsets into RenderUniforms. Every index must equal the field offset in
 // shaders/render.wgsl — render_ubo.test.mjs enforces that by name.
 export const U = {
     time: 20, hydraRot: 21, linesMode: 22, kalMode: 23, kalPrev: 24, kalFade: 25,
     plume: 26, ifs: 27, touchX: 28, touchY: 29, touchPress: 30, silk: 31,
+    cosmos: 48, energy: 49,
 };
 export const PALETTE_AT = 32;
 
@@ -57,6 +55,8 @@ let _camView    = null;   // GPUTextureView of the webcam frame, or null
 let _plumeView  = null;   // GPUTextureView of the camera plume trail
 let _plumeMode  = 0;
 let _ifsMode    = 0;
+let _cosmosMode = 0;
+let _energySm   = 0;
 let _silkView   = null;
 let _silkMode   = 0;
 let _touch      = { x: 0, y: 0, press: 0 };
@@ -72,8 +72,7 @@ let _lastTick = 0;
 let _hydraBass = 0, _hydraHigh = 0, _hydraBeat = 0;
 let _kalMode = 0, _kalPrev = 0, _kalFade = 1;
 let _time = 0;
-let _motionSm = 0;
-let _apprSm = 0;
+let _drive = { move: 0, lean: 0, press: 0, x: 0, y: 0, live: false };
 
 let _uboBuf     = null;
 let _device     = null;
@@ -112,6 +111,9 @@ export function setTrailView(v) { _trailView = v; }
 export function setPlumeView(v) { _plumeView = v; }
 export function setPlumeMode(v) { _plumeMode = v ? 1 : 0; }
 export function setIfsMode(v) { _ifsMode = v ? 1 : 0; }
+export function setCosmosMode(v) { _cosmosMode = v ? 1 : 0; }
+// Debug readout: the integrated camera terms are not visible in __camDiag otherwise.
+export function cameraIntegrators() { return { spin: _spin, zoom: _zoom, rot: _rotAudio }; }
 export function setSilkView(v) { _silkView = v; }
 export function setSilkMode(v) { _silkMode = v ? 1 : 0; }
 export function setTouchPoint(x, y, press) { _touch.x = x; _touch.y = y; _touch.press = press; }
@@ -144,11 +146,11 @@ function _writeUniforms(beatPulse, hueShift, blendMode) {
     _uf[8] = _camView ? 1 : 0;
     _uf[9] = _camStrength;
     _uf[10] = _camDebug;
-    _uf[11] = _motionSm;
+    _uf[11] = _drive.move;
     _uf[12] = _spin;
     _uf[13] = _zoom;
-    _uf[14] = cameraMotion();
-    _uf[15] = _apprSm;
+    _uf[14] = _drive.move;
+    _uf[15] = _drive.lean;
     _uf[16] = _hydra;
     _uf[17] = _hydraBass;
     _uf[18] = _hydraHigh;
@@ -161,6 +163,8 @@ function _writeUniforms(beatPulse, hueShift, blendMode) {
     _uf[U.kalFade]    = _kalFade;
     _uf[U.plume]      = _plumeView ? _plumeMode : 0.0;
     _uf[U.ifs]        = _ifsMode;
+    _uf[U.cosmos]     = _cosmosMode;
+    _uf[U.energy]     = _energySm;
     _uf[U.touchX]     = _touch.x;
     _uf[U.touchY]     = _touch.y;
     _uf[U.touchPress] = _touch.press;
@@ -284,25 +288,27 @@ export async function initRenderPipeline(device, texMgr, passMgr) {
         _time = time;
         const dt = _lastTick ? Math.min(0.1, time - _lastTick) : 0;
         _lastTick = time;
-        const speed = cameraMotion();
-        const appr = cameraApproach();
-        // Smooth the two signals the shader uses for structure, not for the warp:
-        // raw frame-to-frame values shimmer the kaleidoscope bands.
-        const kSmooth = dt > 0 ? 1 - Math.exp(-dt / 0.35) : 0.05;
-        _motionSm += (speed - _motionSm) * kSmooth;
-        _apprSm   += (appr  - _apprSm)   * kSmooth;
+        // One normalized drive feeds every camera-reactive branch: the raw signals
+        // used to arrive here 5-10x weaker than in the particle pass.
+        _drive = cameraDrive();
+        const speed = _drive.move;
+        const appr  = _drive.lean;
         const kSpin = dt > 0 ? 1 - Math.exp(-dt / 0.16) : 0;
         const kZoom = dt > 0 ? 1 - Math.exp(-dt / 0.24) : 0;
-        _spinVel += (speed * 0.15 + appr * 0.1 - _spinVel) * kSpin;
-        _zoomVel += (appr * 1.4 - _zoomVel) * kZoom;
+        _spinVel += (speed * 0.15 + appr * 0.10 - _spinVel) * kSpin;
+        _zoomVel += (appr * 0.90 - _zoomVel) * kZoom;
         _spin = _spin + _spinVel * dt;
         _zoom = _zoom + _zoomVel * dt + (1.0 - _zoom) * 0.9 * dt;
         _zoom = Math.max(0.55, Math.min(2.4, _zoom));
+        // The band envelopes feed every procedural mode (ifs, cosmos, hydra), so they
+        // are smoothed unconditionally — previously ifs read stale zeros until the
+        // kaleidoscope had run at least once.
+        const kAudio = dt > 0 ? 1 - Math.exp(-dt / 0.10) : 0;
+        _hydraBass += ((frame?.bass ?? 0) - _hydraBass) * kAudio;
+        _hydraHigh += ((frame?.high ?? 0) - _hydraHigh) * kAudio;
+        _energySm  += ((frame?.energy ?? 0) - _energySm) * kAudio;
+        _hydraBeat += (beat - _hydraBeat) * (dt > 0 ? 1 - Math.exp(-dt / 0.06) : 0);
         if (_hydra > 0.5) {
-            const kAudio = dt > 0 ? 1 - Math.exp(-dt / 0.10) : 0;
-            _hydraBass += ((frame?.bass ?? 0) - _hydraBass) * kAudio;
-            _hydraHigh += ((frame?.high ?? 0) - _hydraHigh) * kAudio;
-            _hydraBeat += (beat - _hydraBeat) * (dt > 0 ? 1 - Math.exp(-dt / 0.06) : 0);
             // Beat used to add 0.10 rad/s on every kick — the kaleidoscope lurched.
             _rotAudio += (0.004 + 0.006 * _hydraHigh + 0.020 * _hydraBeat) * dt;
         }

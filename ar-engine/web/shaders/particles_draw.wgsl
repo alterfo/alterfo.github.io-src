@@ -24,6 +24,15 @@ struct DrawUniforms {
     nova_bright  : f32,   // Nova alpha multiplier (live brightness / transparency)
     flow_mode    : f32,   // 1.0 = hex-tunnel vortex field (structural lines)
     _p5 : f32,
+    // Camera shaping, applied at DRAW time. It used to run in the compute pass, where
+    // the vortex mode integrates p.pos: a 0.15 rad rotation per frame compounded into
+    // a spin and the field collapsed. Draw-time keeps the simulation untouched.
+    cam_cos      : f32,
+    cam_sin      : f32,
+    cam_swell    : f32,
+    cam_dx       : f32,
+    cam_dy       : f32,
+    cam_gain     : f32,
 };
 
 @group(0) @binding(0) var<storage, read> particles : array<Particle>;
@@ -86,6 +95,18 @@ fn vs_main(@builtin(vertex_index) idx: u32) -> VSOut {
             case 2u: { px = fx;       py = 1.0 - fy; }
             default: { px = 1.0 - fx; py = 1.0 - fy; }
         }
+    }
+
+    if u.cam_gain > 0.001 {
+        let q   = vec2f(px - 0.5, py - 0.5);
+        let rc  = vec2f(u.cam_cos, u.cam_sin);
+        var raw = vec2f(q.x * rc.x - q.y * rc.y, q.x * rc.y + q.y * rc.x) * u.cam_swell
+                + vec2f(u.cam_dx, u.cam_dy);
+        // Keep every point inside the frame instead of flattening it onto the edges.
+        let lim = vec2f(0.5) / max(abs(raw), vec2f(0.0001));
+        raw = raw * min(1.0, min(lim.x, lim.y));
+        px = 0.5 + raw.x;
+        py = 0.5 + raw.y;
     }
 
     let ndc = vec2f(px * 2.0 - 1.0, 1.0 - py * 2.0);

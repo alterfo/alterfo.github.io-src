@@ -59,33 +59,6 @@ struct Uniforms {
 @group(0) @binding(1) var<storage, read_write> particles : array<Particle>;
 @group(0) @binding(2) var                   trail_tex : texture_2d<f32>;
 
-fn cam_shift(part: Particle) -> Particle {
-    // Movement must be visible wherever it happens. A centroid shift alone does
-    // nothing when the motion sits in the middle of the frame, so the figure also
-    // twists and breathes by the motion magnitude. Rotation and a small scale keep
-    // everything inside the frame, unlike a positional scale that piled particles
-    // onto the walls.
-    if (u.cam_gain < 0.001) { return part; }
-    var q = part;
-    let m   = clamp(u.cam_motion * 5.0, 0.0, 1.0);
-    let ap  = clamp(u.cam_approach, -1.0, 1.0);
-    let cxy = vec2f(u.cam_px, u.cam_py) - vec2f(0.5);
-    // Fixed rotation direction: flipping it with the centroid made the field shiver
-    // instead of reacting. The size, not the rotation, carries the direction.
-    let ang  = 0.40 * m;
-    let rc   = vec2f(cos(ang), sin(ang));
-    let d    = q.pos - vec2f(0.5);
-    let rot  = vec2f(d.x * rc.x - d.y * rc.y, d.x * rc.y + d.y * rc.x);
-    // Leaning in grows the figure, leaning back shrinks it.
-    let swell = 1.0 + 0.30 * ap;
-    // Shrink toward the centre instead of letting the clamp flatten particles onto
-    // the walls: the fit factor keeps every point inside the frame.
-    let raw = rot * swell + cxy * (0.18 * m);
-    let lim = vec2f(0.5) / max(abs(raw), vec2f(0.0001));
-    let fit = min(1.0, min(lim.x, lim.y));
-    q.pos = vec2f(0.5) + raw * fit;
-    return q;
-}
 
 fn contour_at(q: vec2<f32>) -> f32 {
     let dims = vec2<f32>(textureDimensions(trail_tex));
@@ -193,7 +166,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // The tunnel radius breathes with the contour field, so the camera bends the
         // hexagon geometry itself.
         let rad   = 1.10 * (1.0 + u.energy * 0.10 + u.bass * 0.06)
-                  * (0.85 + 0.30 * clamp(u.cam_motion * 3.0, 0.0, 1.0));
+                  * (0.85 + 0.30 * clamp(u.cam_motion, 0.0, 1.0));
         let edge  = floor(uf01(s2) * 6.0);
         let base  = edge * 1.04719755 + u.flow_twist * travel + u.time * 0.12 + u.mid * 0.35;
         let a1    = base + 1.04719755;
@@ -219,7 +192,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         p.age = travel;
         p.hue = fract(0.56 - travel * 0.16 + u.hue_base * 0.5);
 
-        p = cam_shift(p);
         particles[i] = p;
         return;
     }
@@ -299,7 +271,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             p.age = 1.0;
         }
 
-        p = cam_shift(p);
         particles[i] = p;
         return;
     }
@@ -422,7 +393,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let hue_var = (uf01(uhash(p.seed + 34u)) - 0.5) * 0.10;
         p.hue = clamp(mix(0.09, 0.58, smoothstep(0.28, 0.72, t_r)) + hue_var, 0.01, 0.70);
 
-        p = cam_shift(p);
         particles[i] = p;
         return;
     }
@@ -518,6 +488,5 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         p.hue = fract(phues[np] + u.hue_base + (uf01(uhash(s4 + 1u)) - 0.5) * 0.06);
     }
 
-        p = cam_shift(p);
         particles[i] = p;
 }
