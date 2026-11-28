@@ -305,11 +305,11 @@ export async function initParticlePipeline(device, texMgr, passMgr) {
         _updArr[4]  = _speed * Math.min(2.0, motionBoost);  // camera = acceleration only
         _updArr[5]  = _lifetime;
         _updArr[6]  = _hueBase;
-        _updArr[7]  = Math.min(1.0, bass + _camMotionGain * cameraMotion() * 0.55);
+        _updArr[7]  = Math.min(1.0, bass + _camMotionGain * _motionSm * 0.55);
         _updArr[8]  = mid;
         _updArr[9]  = high;
         _updArr[10] = energy;
-        _updArr[11] = Math.min(1.0, beat + _camMotionGain * cameraMotion() * 0.35);
+        _updArr[11] = Math.min(1.0, beat + _camMotionGain * _motionSm * 0.35);
         _updArr[12] = _prevBeat;
         _updArr[13] = _chladniMode;
         _updArr[14] = _novaMode;
