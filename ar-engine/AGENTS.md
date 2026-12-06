@@ -223,6 +223,12 @@ Change the WGSL struct, `DRAW_UBO_BYTES`, and `_drawArr` writes together.
   `step(label, fn)` so the failure is named; the catch writes
   `window.__rendererError` and shows a `#renderer-error` banner, because the agent cannot open
   WebGPU itself and needs the browser to report the reason.
+- **No-WebGPU is a first-class screen, not an error banner**: `#unsupported` replaces the
+  canvas with "Нужен браузер с WebGPU" (iPhone Safari 26+, Android Chrome 121+). It shows on
+  `!navigator.gpu`, on a null adapter (`_showUnsupported()` in the catch), and from a classic
+  2.5 s timer when the module never set `window.__arBooted` — that catches browsers too old to
+  parse the ES module. The red `#renderer-error` is for a broken *supported* browser only.
+  Verified with `navigator.gpu` stubbed to undefined at 390×844.
 - **Control bars in `index.html` share the bottom edge**: `#mode-bar` sits at
   `bottom: 84px` and wraps (`flex-wrap`, `max-width: calc(100vw - 28px)`), `#tool-bar`
   at `bottom: 14px`, `#controls` centred at `calc(50% + 52px)` so the camera button keeps
