@@ -124,6 +124,74 @@
             <span class="pro-case-arrow" aria-hidden="true">↗</span>
           </a>
         </div>
+
+        <article class="pro-radar" aria-labelledby="pro-radar-title">
+          <div class="pro-radar-copy">
+            <p class="pro-radar-kicker">
+              <span class="pro-radar-live" aria-hidden="true"></span>
+              радар · открытый инструмент
+            </p>
+            <h3 id="pro-radar-title" class="pro-radar-title">
+              Что растёт и что умирает в вашем стеке.
+            </h3>
+            <p class="pro-radar-text">
+              Радар читает манифесты и импорты из истории коммитов за три года. Видно, где
+              технология ещё в манифесте, но уже исчезла из кода, и что приходит на смену.
+            </p>
+            <ul class="pro-radar-tags" aria-label="Что внутри">
+              <li>3 года истории</li>
+              <li>10 сфер</li>
+              <li>манифест + код</li>
+            </ul>
+            <div class="pro-radar-actions">
+              <a class="pro-btn pro-btn-primary" href="https://radar.oleg-sidorkin.ru" target="_blank" rel="noreferrer">Открыть радар ↗</a>
+              <span class="pro-radar-host">radar.oleg-sidorkin.ru</span>
+            </div>
+          </div>
+
+          <a
+            class="pro-radar-preview"
+            href="https://radar.oleg-sidorkin.ru/?mode=set&amp;sphere=UI%20kits"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Открыть радар: пример среза UI-компоненты"
+          >
+            <span class="pro-radar-top">
+              <span class="pro-radar-brand">радар</span>
+              <span class="pro-radar-sub">обзор · срез 1 января 2026</span>
+            </span>
+            <span class="pro-radar-table">
+              <span class="pro-radar-row pro-radar-head">
+                <span>технология</span>
+                <span>манифест</span>
+                <span>Δ</span>
+                <span>статус</span>
+              </span>
+              <span class="pro-radar-row">
+                <span class="pro-radar-name"><i class="pro-radar-dot is-risk" aria-hidden="true"></i>Webpack</span>
+                <span class="pro-radar-num">19% → 13%</span>
+                <span class="pro-radar-num is-risk">−6</span>
+                <span class="pro-radar-status is-risk">выпиливается</span>
+              </span>
+              <span class="pro-radar-row">
+                <span class="pro-radar-name"><i class="pro-radar-dot is-up" aria-hidden="true"></i>Vitest</span>
+                <span class="pro-radar-num">8% → 37%</span>
+                <span class="pro-radar-num is-up">+29</span>
+                <span class="pro-radar-status is-up">приходит</span>
+              </span>
+              <span class="pro-radar-row">
+                <span class="pro-radar-name"><i class="pro-radar-dot" aria-hidden="true"></i>TypeScript</span>
+                <span class="pro-radar-num">69% → 67%</span>
+                <span class="pro-radar-num">−3</span>
+                <span class="pro-radar-status">стандарт</span>
+              </span>
+            </span>
+            <span class="pro-radar-foot">
+              <span>пример среза · UI-компоненты</span>
+              <span>манифест + код</span>
+            </span>
+          </a>
+        </article>
       </div>
     </section>
 
