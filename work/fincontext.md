@@ -6,7 +6,7 @@ description: "Кейс FinContext MCP: self-hosted MCP-сервер, котор�
 
 # FinContext MCP — финансовый контекст для AI-ассистента
 
-Калькулятор, демо без ключа и цены: [fincontext.oleg-sidorkin.ru](https://fincontext.oleg-sidorkin.ru/).
+Калькулятор, демо без ключа и цены: [fincontext.oleg-sidorkin.ru](https://fincontext.oleg-sidorkin.ru/?utm_source=oleg_site).
 
 **Задача.** У бизнеса деньги размазаны по счетам в разных банках и по учётной системе. На вопрос
 «сколько у нас реально свободных денег» отвечает бухгалтер через день, а не система.
@@ -33,10 +33,10 @@ MCP-сервер, который подключает ассистента ср�
 ## Доказательство
 
 - Репозиторий: [github.com/alterfo/fincontext-mcp](https://github.com/alterfo/fincontext-mcp)
-- Сайт продукта: [fincontext.oleg-sidorkin.ru](https://fincontext.oleg-sidorkin.ru/)
+- Сайт продукта: [fincontext.oleg-sidorkin.ru](https://fincontext.oleg-sidorkin.ru/?utm_source=oleg_site)
 - Деплой описан пошагово: Terraform-модуль, least-privilege сервисный аккаунт, инструкция для
   MCP-клиента.
-- [Демо на демо-данных](https://fincontext.oleg-sidorkin.ru/demo). Чужие токены и ключ не нужны.
+- [Демо на демо-данных](https://fincontext.oleg-sidorkin.ru/demo?utm_source=oleg_site). Чужие токены и ключ не нужны.
 
 ## Что дальше
 
