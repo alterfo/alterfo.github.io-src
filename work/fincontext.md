@@ -26,14 +26,15 @@ MCP-сервер, который подключает ассистента ср�
 банков и учёта read-only лежат в его Lockbox. Код открыт для аудита, данные не покидают контур.
 
 **Стек.** Yandex Cloud Functions, API Gateway, YDB, Lockbox, Terraform. Базовые коннекторы —
-Точка и МойСклад. Pro-лицензия открывает движок сверки, прогноз, 1С и алерты.
+Точка и МойСклад. Pro-лицензия открывает движок сверки, прогноз и алерты.
 
 ## Доказательство
 
 - Репозиторий: [github.com/alterfo/fincontext-mcp](https://github.com/alterfo/fincontext-mcp)
+- Сайт продукта: [fincontext.oleg-sidorkin.ru](https://fincontext.oleg-sidorkin.ru/)
 - Деплой описан пошагово: Terraform-модуль, least-privilege сервисный аккаунт, инструкция для
   MCP-клиента.
-- Есть демо-инстанс на демо-данных, без чужих токенов.
+- [Демо на демо-данных](https://fincontext.oleg-sidorkin.ru/demo). Чужие токены и ключ не нужны.
 
 ## Что дальше
 
