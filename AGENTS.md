@@ -157,3 +157,7 @@ node --test .vitepress/theme/components/onboarding.test.mjs
 ## Code intelligence — GitNexus
 
 Repo is GitNexus-indexed; prefer `mcp__gitnexus__*` over grep. Before editing a symbol: `impact({target, direction:"upstream"})`. Before committing: `detect_changes({scope:"compare", base_ref:"master"})`. Explore with `query`/`context`; rename via `rename` (not find-replace). Refresh: `node .gitnexus/run.cjs analyze`. Full rules: `.opencode/skills/gitnexus/*/SKILL.md` and the repo `AGENTS.md`.
+
+## Analytics links
+
+- **VitePress external links carry `rel="noreferrer"`.** When an external destination relies on referrer attribution, append an explicit `utm_source` at authoring time and verify it in built HTML. Evidence: the post-cutover FinContext case link appeared in traffic as direct because VitePress emitted `rel=noreferrer`; the fix added `utm_source=oleg_site` to all three links, kept by the built anchors.
