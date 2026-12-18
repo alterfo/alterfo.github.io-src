@@ -42,7 +42,7 @@ AppSec.
 |---|---|---|
 | **kb** | RAG-движок: гибридный поиск, временной граф знаний, слой верификации. Первое место в русскоязычном RAG Leaderboard | [github.com/alterfo/kb](https://github.com/alterfo/kb) |
 | **Approximate** | Алго-трейдер: Go, LightGBM + XGBoost, риск-гейты, ньюс-вето. Проверено 46 направлений на данных 2021–2026 | [moex-trader](https://github.com/alterfo/moex-trader), [исследование AlgoPack и MOEX](https://zenodo.org/records/24111519) |
-| **FinContext MCP** | Финансовый контекст для AI-ассистента бизнеса, self-hosted в облаке клиента | [fincontext-mcp](https://github.com/alterfo/fincontext-mcp) |
+| **FinContext MCP** | Финансовый контекст для AI-ассистента бизнеса, self-hosted в облаке клиента | [сайт](https://fincontext.oleg-sidorkin.ru/?utm_source=oleg_site), [демо](https://fincontext.oleg-sidorkin.ru/demo?utm_source=oleg_site), [код](https://github.com/alterfo/fincontext-mcp), [кейс](/work/fincontext) |
 | **IDEF0 Editor** | Редактор функциональных диаграмм по FIPS 183, валидация ICOM на лету | [/idef0](/idef0), [разбор](/projects/idef0-editor) |
 | **Shelfprice** | Аудит ценников с локальной vision-моделью, экспорт в 1С | локальный проект |
 
