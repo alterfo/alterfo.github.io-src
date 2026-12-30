@@ -95,6 +95,31 @@ inline IDEF0 focus-ring `box-shadow`) — grep for the old hex values across
 `.vitepress/theme/` if a future palette change seems incomplete after updating the four
 official mirrors.
 
+### New Year layer «Полярная ночь»
+
+The seasonal layer is shared by both sites and every page: `public/holiday/holiday.css`
+(fixed pointer-events-none layer, a thin gold/ice garland, snow canvas styling) and
+`public/holiday/holiday.js` (canvas snow, 14–64 flakes, capped at 30 fps and 2× DPR).
+`.vitepress/seo.js` puts both in `SITE_HEAD`, so VitePress pages load them from the
+global head. `public/audit/index.html` and `ar-engine/web/index.html` carry the same two
+tags by hand (those sub-apps do not use the VitePress head).
+
+`isHolidaySeason()` gates the layer to 15 December–15 January in the visitor's local
+date. Outside that window the script returns before creating the DOM; the stylesheet is
+inert. The layer is `aria-hidden`, has `pointer-events: none`, never reads storage or
+network, and hides in print and forced-colors mode. With
+`prefers-reduced-motion: reduce` the snowfall is painted once and the bulbs stop
+twinkling; the animation also stops while the tab is hidden.
+
+Tokens live in `vars.css`: `--ds-holiday-gold` `#d4b16c`, `--ds-holiday-ice` `#a9c8d9`,
+`--ds-holiday-pine` `#52705b`, `--ds-holiday-berry` `#9a4658`, `--ds-holiday-snow`
+`#eef3f8`. They are decorative only, never text ink. `holiday.css` repeats the hexes as
+fallback arguments for the three static sub-apps that do not load `vars.css`;
+`holiday.test.mjs` guards the mirror. The vacuum-rogues game HTML is produced outside
+this tree, so `scripts/inject-holiday.mjs` adds the same tags after the game build in
+`.github/workflows/deploy.yml` and after the AR copy in `deploy.sh`; the script is
+idempotent and skips missing paths.
+
 ### AppHeader.vue — shared app top bar
 
 `theme/components/AppHeader.vue` (registered globally in `index.mts`) replaces what used
@@ -303,6 +328,9 @@ All SEO is generated in `config.mts` via helpers in `seo.js` (pure ESM, unit-tes
 - `jsonLdScript(ld)` escapes `<`/`>`/`&`/`</script>` to `\uXXXX` — VitePress embeds `<script>` body verbatim.
 - **Adding a new tool page**: add to `TOOL_CATEGORY` in `seo.js` AND add a `description` frontmatter.
 - Sitemap: hand-rolled in `buildEnd`, zero deps. Priority: `/` = 1.0, `TOOL_CATEGORY` or `music.md` = 0.8, `projects/` = 0.7, else 0.6. `/ar/` added via `EXTRA_URLS` (in `seo.js`, unit-tested in `seo.test.mjs`). `/vacuum-rogues/` is NOT in `EXTRA_URLS` yet — it's a 404 until the game deploys, so it's not advertised in the sitemap.
+- **IndexNow**: after both Pages deploys, `scripts/indexnow.mjs` posts every URL from both built sitemaps to `api.indexnow.org`. It reads the key from the 32-hex file under `public/` and uses `keyLocation` on each host. The deploy step waits 60 s for Pages and is `continue-on-error`; run `node scripts/indexnow.mjs --dry-run` to inspect counts. It is fire-and-forget, not a traffic measure — the counter and Search Console are still required for that.
+- **Updates log**: `updates.md` is a shared page. `updates.data.ts` reads up to 120 non-merge commits from the repository and `UpdateLog.vue` renders them. `buildEnd` writes `/updates.xml` Atom, and `SITE_HEAD` carries its `rel="alternate"` link. `actions/checkout` needs `fetch-depth: 0`; without it the log is one commit. The page is a development log, not a traffic measure.
+- **Analytics**: `public/counter.js` loads `https://cdn.counter.dev/script.js` only on the production hosts. The account UUID and `data-utcoffset="3"` are public identifiers. `SITE_HEAD` loads `/counter.js`; ar, audit and vacuum-rogues get the same script via `scripts/inject-analytics.mjs`. Counter.dev stores no visitor cookies and aggregates anonymous page views. The audit funnel sends `/funnel/audit/offer`, `/funnel/audit/cta` and `/funnel/audit/lead` through `window.__counterTrack`. This is an intentional third-party runtime request — keep the exception in the root AGENTS. The account credentials stay in `~/.config/mira/counter.env`.
 - **`/ar/` SEO is hand-maintained** in `ar-engine/web/index.html` — invisible to VitePress pipeline.
 - **`/vacuum-rogues/` is dormant until the game deploys** (decision: don't surface a route that 404s). What's wired now: `srcExclude: ['vacuum-rogues/**']`, the private git submodule, and a **gated** deploy step (build the game with `--base=/vacuum-rogues/` and copy its `dist/` into `.vitepress/dist/vacuum-rogues/`), guarded by the `VACUUM_ROGUES_DEPLOY_KEY` secret + `continue-on-error` so a missing/failed game build never breaks the main deploy. What's intentionally NOT wired until the game is live: **no `public/` placeholder, no nav entry, no `EXTRA_URLS` sitemap entry**. The home-page center mark is the entry point and self-activates via the `HEAD /vacuum-rogues/` probe. **Game `dist/` size**: already optimized in the game repo (was ~607 MB; heavy PNG backdrops → WebP/AVIF) — no longer a deploy blocker. When the game ships, re-add the nav + `EXTRA_URLS` entries.
 - **OG image**: `public/og-source.svg` → `public/og.png`. Regenerate via headless Chrome (macOS `sips`/`qlmanage` mis-handle non-square aspect).

@@ -11,6 +11,10 @@ var API_BASE = (typeof window !== 'undefined' && window.__PDMM_API__) || '';
 var LEAD_SOURCE = 'pdmm-audit';
 
 (function () {
+  function trackFunnel(step) {
+    if (typeof window.__counterTrack === 'function') window.__counterTrack('/funnel/audit/' + step);
+  }
+
   // ---- Тень/бордер хедера при скролле --------------------
   var header = document.getElementById('header');
   function onScroll() { header.classList.toggle('scrolled', window.scrollY > 8); }
@@ -53,11 +57,33 @@ var LEAD_SOURCE = 'pdmm-audit';
   }
 
   // ---- Кнопка брони (плейсхолдер) ------------------------
-  document.getElementById('bookBtn').addEventListener('click', function (ev) {
+  var bookBtn = document.getElementById('bookBtn');
+  if (bookBtn)
+    bookBtn.addEventListener('click', function (ev) {
     ev.preventDefault();
+    trackFunnel('cta');
     document.getElementById('applyForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
     document.getElementById('name').focus();
+    });
+
+  document.querySelectorAll('a[href="#apply"]').forEach(function (link) {
+    link.addEventListener('click', function () { trackFunnel('cta'); });
   });
+
+  var applySection = document.getElementById('apply');
+  if (applySection && 'IntersectionObserver' in window) {
+    var applySeen = false;
+    var applyObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting && !applySeen) {
+          applySeen = true;
+          trackFunnel('offer');
+          applyObserver.disconnect();
+        }
+      });
+    }, { threshold: 0.3 });
+    applyObserver.observe(applySection);
+  }
 
   // ---- Форма заявки → POST /lead -------------------------
   var form = document.getElementById('applyForm');
@@ -99,6 +125,7 @@ var LEAD_SOURCE = 'pdmm-audit';
       .then(function (r) {
         if (r.ok && r.body && r.body.ok) {
           showMsg('Спасибо — заявка принята. Отвечу в течение 2 рабочих дней.', 'ok');
+          trackFunnel('lead');
           form.reset();
         } else {
           var err = (r.body && r.body.error) === 'invalid_email'

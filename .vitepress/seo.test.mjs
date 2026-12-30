@@ -175,6 +175,10 @@ test('SITE_HEAD: declares an SVG favicon, a PNG fallback, an apple-touch-icon an
   const themeColor = find('meta', { name: 'theme-color' })
   assert.ok(themeColor, 'theme-color meta present')
   assert.equal(themeColor[1].content, THEME_COLOR)
+
+  const updatesFeed = find('link', { rel: 'alternate', type: 'application/atom+xml' })
+  assert.ok(updatesFeed, 'Atom feed link present')
+  assert.equal(updatesFeed[1].href, `${SITE_URL}/updates.xml`)
 })
 
 test('THEME_COLOR is a valid #rrggbb hex (mirrors --ds-void in vars.css)', () => {
@@ -212,9 +216,9 @@ test('shouldPreloadLink: each tool app root chunk stays eager only on its own pa
   }
 })
 
-test('SITE_HEAD icon hrefs resolve to files actually vendored under public/ (no CDN, no dangling link)', () => {
+test('SITE_HEAD local asset hrefs resolve to files actually vendored under public/', () => {
   for (const [tag, attrs] of SITE_HEAD) {
-    if (tag !== 'link' || !attrs.href) continue
+    if (tag !== 'link' || !attrs.href || attrs.rel === 'alternate') continue
     assert.ok(!/^https?:\/\//.test(attrs.href), `${attrs.href} must be a local path, not a remote URL`)
     assert.ok(existsSync(publicDir + attrs.href.replace(/^\//, '')), `${attrs.href} must exist under public/`)
   }

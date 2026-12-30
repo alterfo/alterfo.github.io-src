@@ -34,6 +34,7 @@ const CREATIVE_NAV = [
   },
   { text: 'Музыка', link: '/music' },
   { text: 'Блог', link: '/blog' },
+  { text: 'Обновления', link: '/updates' },
   { text: 'Обо мне', link: '/about' },
 ]
 
@@ -50,6 +51,7 @@ const PRO_NAV = [
   },
   { text: 'Разборы', link: '/projects/idef0-editor' },
   { text: 'Заметки', link: '/notes' },
+  { text: 'Обновления', link: '/updates' },
   {
     text: 'Кейсы',
     items: [
@@ -94,7 +96,7 @@ export const SITES = {
 }
 
 export const DEFAULT_SITE = 'creative'
-export const SHARED_PAGES = ['index.md']
+export const SHARED_PAGES = ['index.md', 'updates.md']
 const NON_CONTENT = new Set(['AGENTS.md', 'README.md', 'CLAUDE.md', 'KODA.md'])
 
 export function canonicalPath(rel) {

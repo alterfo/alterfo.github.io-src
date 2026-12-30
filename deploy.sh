@@ -22,6 +22,8 @@ if [ -d "ar-engine/web" ]; then
   mkdir -p .vitepress/dist/ar
   cp -r ar-engine/web/. .vitepress/dist/ar/
 fi
+node scripts/inject-holiday.mjs .vitepress/dist/ar/index.html .vitepress/dist/audit/index.html
+node scripts/inject-analytics.mjs .vitepress/dist/ar/index.html .vitepress/dist/audit/index.html
 
 # navigate into the build output directory
 cd .vitepress/dist

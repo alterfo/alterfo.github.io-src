@@ -51,9 +51,11 @@ test('scanPages: every content page declares a valid owner', () => {
   }
 })
 
-test('scanPages: shared ownership is limited to the shell', () => {
+test('scanPages: shared pages match SHARED_PAGES', () => {
   const shared = scanPages(root).filter((p) => p.site === 'shared').map((p) => p.file)
   assert.deepEqual(shared, SHARED_PAGES)
+  assert.ok(shared.includes('index.md'))
+  assert.ok(shared.includes('updates.md'))
 })
 
 test('excludedFor: excludes exactly the other site, never shared', () => {

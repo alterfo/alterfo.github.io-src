@@ -6,6 +6,7 @@ import matter from 'gray-matter'
 import { SITE, SITE_URL, EXTRA_URLS, SITE_HEAD, canonicalFor, jsonLdFor, jsonLdScript, sitemapPriority, shouldPreloadLink } from './seo.js'
 import { excludedFor, redirectsFor } from './sites.js'
 import { nbspBeforeDash, applyNbspToInlineTokens } from './typography.js'
+import { buildAtomFeed, loadSiteUpdates } from '../scripts/site-updates.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const EXCLUDED_PAGES = excludedFor(ROOT, SITE.id)
@@ -64,7 +65,7 @@ export default defineConfig({
     // dev` trying to resolve their imports (zod, pixi.js, @/* aliases). Excluding them here
     // mirrors srcExclude below (which only controls VitePress page routing, not Vite's scan).
     optimizeDeps: {
-      entries: ['**/*.html', '!vacuum-rogues/**', '!ar-engine/**'],
+      entries: ['**/*.html', '!vacuum-rogues/**', '!ar-engine/**', '!smoke-shots/**'],
     },
     // Dev-only: proxy /vacuum-rogues/ to the locally-running game (default :4137) so the
     // home-page center mark's `HEAD /vacuum-rogues/` probe sees it and the ship shows in
@@ -101,6 +102,7 @@ export default defineConfig({
     'docs/**',
     'ar-engine/**',
     'vacuum-rogues/**',
+    'smoke-shots/**',
   ],
   // Навигация дефолтной темы живёт в themeConfig (top-level `nav` VitePress
   // игнорирует — меню из-за этого вообще не рендерилось). Вместо надписи
@@ -206,5 +208,10 @@ export default defineConfig({
           + `<priority>${e.priority}</priority></url>`).join('\n')
       + `\n</urlset>\n`
     writeFileSync(join(siteConfig.outDir, 'sitemap.xml'), xml)
+    writeFileSync(join(siteConfig.outDir, 'updates.xml'), buildAtomFeed({
+      siteUrl: SITE_URL,
+      siteName: SITE.name,
+      updates: loadSiteUpdates(),
+    }))
   },
 })

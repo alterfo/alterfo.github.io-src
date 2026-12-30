@@ -72,4 +72,13 @@
   --ds-radius-lg: 14px;
   --ds-shadow-panel: 0 8px 40px rgba(0, 0, 0, 0.5);
   --ds-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+
+  /* New Year layer «Полярная ночь» — decorative tokens only, never text ink.
+     public/holiday/holiday.css mirrors the hexes as fallbacks for the static
+     sub-apps (ar / audit / vacuum-rogues) that do not load this stylesheet. */
+  --ds-holiday-gold: #d4b16c;
+  --ds-holiday-ice: #a9c8d9;
+  --ds-holiday-pine: #52705b;
+  --ds-holiday-berry: #9a4658;
+  --ds-holiday-snow: #eef3f8;
 }
