@@ -23,7 +23,7 @@ test('summarizeCounter groups day, yesterday, seven-day traffic and funnel event
             visits: {
               day: { page: { '/': 2, '/funnel/audit/offer': 1 }, ref: { 'news.ycombinator.com': 3 } },
               yesterday: {
-                page: { '/piano': 4, '/funnel/audit/lead': 2 },
+                page: { '/piano': 4, '/funnel/audit/lead': 2, '/funnel/feedback/sent': 1 },
                 ref: { 'away.vk.ru': 1 },
               },
             },
@@ -40,9 +40,9 @@ test('summarizeCounter groups day, yesterday, seven-day traffic and funnel event
   assert.deepEqual(rows[0].today.funnel, { '/funnel/audit/offer': 1 })
   assert.deepEqual(rows[0].today.topPages[0], ['/', 2])
   assert.deepEqual(rows[0].today.referrers, { 'news.ycombinator.com': 3 })
-  assert.equal(rows[0].yesterday.pageviews, 6)
+  assert.equal(rows[0].yesterday.pageviews, 7)
   assert.deepEqual(rows[0].yesterday.topPages[0], ['/piano', 4])
   assert.deepEqual(rows[0].yesterday.referrers, { 'away.vk.ru': 1 })
-  assert.deepEqual(rows[0].yesterday.funnel, { '/funnel/audit/lead': 2 })
-  assert.equal(rows[0].sevenDayPageviews, 14)
+  assert.deepEqual(rows[0].yesterday.funnel, { '/funnel/audit/lead': 2, '/funnel/feedback/sent': 1 })
+  assert.equal(rows[0].sevenDayPageviews, 15)
 })

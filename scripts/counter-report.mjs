@@ -42,7 +42,7 @@ export function summarizeCounter(events) {
     const yesterday = data.visits?.yesterday || {}
     const week = sumCounts(archive[site]?.page) + sumCounts(yesterday.page)
     const funnel = (counts) => Object.fromEntries(
-      Object.entries(counts || {}).filter(([path]) => path.startsWith('/funnel/audit/')),
+      Object.entries(counts || {}).filter(([path]) => path.startsWith('/funnel/')),
     )
     const topPages = (counts) => Object.entries(counts || {}).sort((a, b) => b[1] - a[1]).slice(0, 8)
     rows.push({
