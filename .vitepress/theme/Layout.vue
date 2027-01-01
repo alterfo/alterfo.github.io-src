@@ -26,6 +26,9 @@
         />
       </header>
     </template>
+    <template #doc-footer-before>
+      <GiscusComments v-if="isArticle" :key="page.relativePath" />
+    </template>
   </DefaultLayout>
 </template>
 
@@ -38,6 +41,7 @@ import { createField, prefersReducedMotion } from './components/ConnectingPartic
 import { shouldStartInit, headerAction, shouldResetForNewCanvas } from './components/headerLifecycle.js'
 import Portfolio from './Portfolio.vue'
 import ProHome from './ProHome.vue'
+import GiscusComments from './components/GiscusComments.vue'
 
 const isPro = __SITE_ID__ === 'pro'
 
@@ -60,6 +64,7 @@ const { page, frontmatter } = useData()
 
 const pageTitle = computed(() => page.value.title)
 const isHomePage = computed(() => page.value.relativePath === 'index.md')
+const isArticle = computed(() => page.value.relativePath.startsWith('posts/') && frontmatter.value.comments !== false)
 
 const animateHeader = ref(false)
 const canvasEl = ref<HTMLCanvasElement | null>(null)
