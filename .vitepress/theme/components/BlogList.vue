@@ -24,6 +24,11 @@ const groupedPosts = computed(() => {
 <template>
   <div class="blog-list">
     <h1 class="blog-heading">{{ props.heading || 'Блог' }}</h1>
+    <p class="blog-subscribe">
+      <a href="/updates">Журнал обновлений</a>
+      <span aria-hidden="true">·</span>
+      <a href="/updates.xml">Atom-лента</a>
+    </p>
     <section v-for="[year, yearPosts] in groupedPosts" :key="year" class="year-section">
       <h2 class="year-header">{{ year }}</h2>
       <article v-for="post in yearPosts" :key="post.url" class="post-article">
@@ -48,8 +53,26 @@ const groupedPosts = computed(() => {
   font-size: 1.6rem;
   font-weight: 700;
   color: var(--ds-text);
-  margin-bottom: 2.5rem;
+  margin-bottom: 0.75rem;
   border: none;
+}
+
+.blog-subscribe {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0 0 2.5rem;
+  color: var(--ds-text-dim);
+  font-size: 0.8rem;
+}
+
+.blog-subscribe a {
+  color: var(--ds-text-muted);
+  text-decoration-color: var(--ds-border-strong);
+  text-underline-offset: 0.2em;
+}
+
+.blog-subscribe a:hover {
+  color: var(--ds-text-strong);
 }
 
 .year-section {
