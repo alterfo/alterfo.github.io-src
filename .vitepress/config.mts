@@ -7,6 +7,7 @@ import { SITE, SITE_URL, EXTRA_URLS, SITE_HEAD, canonicalFor, jsonLdFor, jsonLdS
 import { excludedFor, redirectsFor } from './sites.js'
 import { nbspBeforeDash, applyNbspToInlineTokens } from './typography.js'
 import { buildAtomFeed, loadSiteUpdates } from '../scripts/site-updates.mjs'
+import { gitLastModifiedDate } from './sitemap-lastmod.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const EXCLUDED_PAGES = excludedFor(ROOT, SITE.id)
@@ -194,7 +195,8 @@ export default defineConfig({
       .map((p: string) => {
         let lastmod = ''
         try {
-          lastmod = statSync(join(siteConfig.srcDir, p)).mtime.toISOString().slice(0, 10)
+          lastmod = gitLastModifiedDate(p, ROOT)
+            || statSync(join(siteConfig.srcDir, p)).mtime.toISOString().slice(0, 10)
         } catch {}
         // Reuse canonicalFor so <loc> matches each page's own canonical link
         // (they used to diverge on the trailing slash for nested index pages).
