@@ -7,6 +7,7 @@
     'alterfo.github.io',
   ])
   if (!hosts.has(location.hostname)) return
+  if (navigator.webdriver || navigator.userAgent.includes('HeadlessChrome')) return
   const script = document.createElement('script')
   script.src = 'https://cdn.counter.dev/script.js'
   script.dataset.id = 'b292b0a3-43f3-49c9-90ba-db813d31d8e2'

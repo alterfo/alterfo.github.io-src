@@ -22,6 +22,12 @@ test('counter loader only runs on production hosts and carries the public UUID',
   assert.ok(loader.includes("'https://cdn.counter.dev/script.js'"))
 })
 
+test('counter loader skips automated browsers such as the post-deploy smoke test', () => {
+  const loader = read('public/counter.js')
+  assert.ok(loader.includes('navigator.webdriver'))
+  assert.ok(loader.includes("includes('HeadlessChrome')"))
+})
+
 test('static sub-apps load the counter loader directly', () => {
   for (const path of ['ar-engine/web/index.html', 'public/audit/index.html']) {
     assert.ok(read(path).includes('/counter.js'), path)
