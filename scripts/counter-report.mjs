@@ -44,12 +44,18 @@ export function summarizeCounter(events) {
     const funnel = (counts) => Object.fromEntries(
       Object.entries(counts || {}).filter(([path]) => path.startsWith('/funnel/audit/')),
     )
+    const topPages = (counts) => Object.entries(counts || {}).sort((a, b) => b[1] - a[1]).slice(0, 8)
     rows.push({
       site,
-      today: { pageviews: sumCounts(today.page), funnel: funnel(today.page) },
+      today: {
+        pageviews: sumCounts(today.page),
+        topPages: topPages(today.page),
+        referrers: today.ref || {},
+        funnel: funnel(today.page),
+      },
       yesterday: {
         pageviews: sumCounts(yesterday.page),
-        topPages: Object.entries(yesterday.page || {}).sort((a, b) => b[1] - a[1]).slice(0, 8),
+        topPages: topPages(yesterday.page),
         referrers: yesterday.ref || {},
         funnel: funnel(yesterday.page),
       },
@@ -92,6 +98,8 @@ async function main() {
   }
   for (const row of rows) {
     console.log(`${row.site}: вчера ${row.yesterday.pageviews}, сегодня ${row.today.pageviews}, 7 дней ${row.sevenDayPageviews}`)
+    console.log(`  сегодня: ${row.today.topPages.map(([page, count]) => `${page} ${count}`).join(', ') || 'нет'}`)
+    console.log(`  источники сегодня: ${JSON.stringify(row.today.referrers)}`)
     console.log(`  топ: ${row.yesterday.topPages.map(([page, count]) => `${page} ${count}`).join(', ') || 'нет'}`)
     console.log(`  источники: ${JSON.stringify(row.yesterday.referrers)}`)
     console.log(`  воронка: ${JSON.stringify(row.yesterday.funnel)}`)
