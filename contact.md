@@ -6,7 +6,7 @@ description: "Как связаться с Олегом Сидоркиным: п
 
 # Контакты
 
-Пиши напрямую. Отвечаю в течение рабочего дня.
+Пиши напрямую или через форму ниже. Отвечаю в течение рабочего дня.
 
 - Почта: [osidorkin85@gmail.com](mailto:osidorkin85@gmail.com)
 - GitHub: [github.com/alterfo](https://github.com/alterfo)
@@ -22,3 +22,11 @@ description: "Как связаться с Олегом Сидоркиным: п
 
 - Перепродажа баз, «гарантированный трафик», крипто-схемы.
 - Запросы на бесплатную оценку объёмной работы без контекста.
+
+## Обратная связь
+
+<script setup>
+import FeedbackForm from './.vitepress/theme/components/FeedbackForm.vue'
+</script>
+
+<FeedbackForm />

@@ -19,9 +19,9 @@ description: "Олег Сидоркин: музыка, тексты, игры и
 
 - Телеграм: [@jfyi_ps](https://t.me/jfyi_ps)
 - GitHub: [github.com/alterfo](https://github.com/alterfo)
+- [Обратная связь](https://oleg-sidorkin.ru/contact)
 
 ## Инженерное
 
 Работа, кейсы и аудит платформы — на отдельном домене:
 [oleg-sidorkin.ru](https://oleg-sidorkin.ru). Там же CV и контакты.
-
